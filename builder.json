@@ -1,0 +1,22 @@
+{
+  "project": "ExplirM",
+  "platform": "ios",
+  "github": {
+    "owner": "shs2n",
+    "repo": "explirm-ios"
+  },
+  "provider": "github",
+  "codemagic": {},
+  "bitrise": {},
+  "ios": {
+    "path": ".",
+    "scheme": "ExplirM",
+    "bundleId": "ru.explir.music"
+  },
+  "flutter": {
+    "watch": {}
+  },
+  "reactNative": {},
+  "kmp": {},
+  "mobai": {}
+}
