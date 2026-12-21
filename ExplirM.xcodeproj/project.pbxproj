@@ -1,0 +1,288 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		E8F54F3AAEAE2429B84E4829 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60A3332900E007291C4D2501 /* APIClient.swift */; };
+		BC15E3C7B0A0A0CCEDEF9ABE /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 427047CBE4862777E7379332 /* Components.swift */; };
+		948C3FA4828256B3EA030D22 /* ExplirMApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5B4B2F31E9A95B3B9D1AD51 /* ExplirMApp.swift */; };
+		BAF72B39DA0C6D1F447B4E8A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 924DBAD0DFA276FDAD0CA367 /* HomeView.swift */; };
+		A875C0E1182E0FC8CFF4F3DF /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0DBAD9A0DB8EE1797090F67 /* Models.swift */; };
+		70601FBC07377CFBE062025C /* PlayerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 290C588C8B571C17878F14A6 /* PlayerManager.swift */; };
+		9BF8E4FBE02FAD56B099CAE7 /* PlayerViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24429BD3B63EC8B70FC9D7A0 /* PlayerViews.swift */; };
+		815D690A10336DECDBE59F64 /* PlaylistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FA3D89E461921A9620A5CC1 /* PlaylistsView.swift */; };
+		75AEBDA6F25FC6282B7F3520 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26777FBC1DA929FA64C7C22 /* ProfileView.swift */; };
+		B51EF270FF9FE369E454C319 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1689B5ECB0D36E955C29AD8B /* RootView.swift */; };
+		B4A844B80DAAFDA8F36A4007 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE32282F6204DFC5DF6DD241 /* SearchView.swift */; };
+		ED3A0686984A0397FD21BF02 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CC291573C4C53EC8FC7976C /* Theme.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		82BD6FC82470DC345226872F /* ExplirM.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ExplirM.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		60A3332900E007291C4D2501 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		427047CBE4862777E7379332 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		E5B4B2F31E9A95B3B9D1AD51 /* ExplirMApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplirMApp.swift; sourceTree = "<group>"; };
+		924DBAD0DFA276FDAD0CA367 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		F0DBAD9A0DB8EE1797090F67 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		290C588C8B571C17878F14A6 /* PlayerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerManager.swift; sourceTree = "<group>"; };
+		24429BD3B63EC8B70FC9D7A0 /* PlayerViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerViews.swift; sourceTree = "<group>"; };
+		3FA3D89E461921A9620A5CC1 /* PlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistsView.swift; sourceTree = "<group>"; };
+		E26777FBC1DA929FA64C7C22 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
+		1689B5ECB0D36E955C29AD8B /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		EE32282F6204DFC5DF6DD241 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
+		2CC291573C4C53EC8FC7976C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		424153ED3CD079DB4DB459AF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		518DA81DB9B99529C0C0AEBE = {
+			isa = PBXGroup;
+			children = (
+				1129B6A53940C88B539F2B2B /* ExplirM */,
+				547D009064F7C3F13BEF3460 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		547D009064F7C3F13BEF3460 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				82BD6FC82470DC345226872F /* ExplirM.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1129B6A53940C88B539F2B2B /* ExplirM */ = {
+			isa = PBXGroup;
+			children = (
+				60A3332900E007291C4D2501 /* APIClient.swift */,
+				427047CBE4862777E7379332 /* Components.swift */,
+				E5B4B2F31E9A95B3B9D1AD51 /* ExplirMApp.swift */,
+				924DBAD0DFA276FDAD0CA367 /* HomeView.swift */,
+				F0DBAD9A0DB8EE1797090F67 /* Models.swift */,
+				290C588C8B571C17878F14A6 /* PlayerManager.swift */,
+				24429BD3B63EC8B70FC9D7A0 /* PlayerViews.swift */,
+				3FA3D89E461921A9620A5CC1 /* PlaylistsView.swift */,
+				E26777FBC1DA929FA64C7C22 /* ProfileView.swift */,
+				1689B5ECB0D36E955C29AD8B /* RootView.swift */,
+				EE32282F6204DFC5DF6DD241 /* SearchView.swift */,
+				2CC291573C4C53EC8FC7976C /* Theme.swift */,
+			);
+			path = ExplirM;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		DDD7DF81CACD8FE63C22708D /* ExplirM */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B4958DE261662777E6F634F5 /* Build configuration list for PBXNativeTarget "ExplirM" */;
+			buildPhases = (
+				7A70D71C385290AF96BF1031 /* Sources */,
+				424153ED3CD079DB4DB459AF /* Frameworks */,
+				285BB1C1430063331E9F5DD0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ExplirM;
+			productName = ExplirM;
+			productReference = 82BD6FC82470DC345226872F /* ExplirM.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		8B015B41EC3CECB24D71D419 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					DDD7DF81CACD8FE63C22708D = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = AE883439A53704486338BDB1 /* Build configuration list for PBXProject "ExplirM" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ru;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ru,
+				Base,
+			);
+			mainGroup = 518DA81DB9B99529C0C0AEBE;
+			productRefGroup = 547D009064F7C3F13BEF3460 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DDD7DF81CACD8FE63C22708D /* ExplirM */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		285BB1C1430063331E9F5DD0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7A70D71C385290AF96BF1031 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E8F54F3AAEAE2429B84E4829 /* APIClient.swift in Sources */,
+				BC15E3C7B0A0A0CCEDEF9ABE /* Components.swift in Sources */,
+				948C3FA4828256B3EA030D22 /* ExplirMApp.swift in Sources */,
+				BAF72B39DA0C6D1F447B4E8A /* HomeView.swift in Sources */,
+				A875C0E1182E0FC8CFF4F3DF /* Models.swift in Sources */,
+				70601FBC07377CFBE062025C /* PlayerManager.swift in Sources */,
+				9BF8E4FBE02FAD56B099CAE7 /* PlayerViews.swift in Sources */,
+				815D690A10336DECDBE59F64 /* PlaylistsView.swift in Sources */,
+				75AEBDA6F25FC6282B7F3520 /* ProfileView.swift in Sources */,
+				B51EF270FF9FE369E454C319 /* RootView.swift in Sources */,
+				B4A844B80DAAFDA8F36A4007 /* SearchView.swift in Sources */,
+				ED3A0686984A0397FD21BF02 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		92E165A9035A603BE73D2E62 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E1D3BBA94590957B0374D6E9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		F22D2FFCC45240A8FF5EBE4A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ExplirM;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.explir.music;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		FE4F802C632EAD717BA35062 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ExplirM;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.explir.music;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AE883439A53704486338BDB1 /* Build configuration list for PBXProject "ExplirM" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				92E165A9035A603BE73D2E62 /* Debug */,
+				E1D3BBA94590957B0374D6E9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B4958DE261662777E6F634F5 /* Build configuration list for PBXNativeTarget "ExplirM" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F22D2FFCC45240A8FF5EBE4A /* Debug */,
+				FE4F802C632EAD717BA35062 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 8B015B41EC3CECB24D71D419 /* Project object */;
+}
