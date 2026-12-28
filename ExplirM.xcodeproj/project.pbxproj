@@ -180,13 +180,13 @@
 				B51EF270FF9FE369E454C319 /* RootView.swift in Sources */,
 				B4A844B80DAAFDA8F36A4007 /* SearchView.swift in Sources */,
 				ED3A0686984A0397FD21BF02 /* Theme.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 				29E58A0E97ADC0161DB9F6F5 /* DetailViews.swift in Sources */,
 				4EE77885D19E127693F24EF0 /* LibraryStore.swift in Sources */,
 				F697AE120DC605AAAFE05AC3 /* SessionStore.swift in Sources */,
 				8CA9E7E906045083508F11FC /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
