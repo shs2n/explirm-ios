@@ -1,34 +1,282 @@
 import Foundation
 
+enum APIError: LocalizedError {
+    case invalidURL
+    case server(String)
+    case network(String)
+    case decoding
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL: return "Некорректный адрес"
+        case .server(let msg): return msg
+        case .network(let msg): return msg
+        case .decoding: return "Некорректный ответ сервера"
+        }
+    }
+}
+
+protocol APIResponse {
+    var ok: Bool? { get }
+    var error: String? { get }
+}
+
+private struct ErrorBody: Codable {
+    let ok: Bool?
+    let error: String?
+}
+
 final class APIClient {
     static let shared = APIClient()
     static let baseURL = "https://m.explir.ru"
 
+    var token: String?
+
     private init() {}
 
-    private func fetchJSON<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
-        guard let url = URL(string: APIClient.baseURL + path) else {
-            throw URLError(.badURL)
+    // MARK: - Ядро запросов
+
+    private func request<T: Decodable>(
+        _ endpoint: String,
+        query: [URLQueryItem] = [],
+        method: String = "GET",
+        body: [String: Any]? = nil
+    ) async throws -> T {
+        var comps = URLComponents(string: APIClient.baseURL + endpoint)
+        if !query.isEmpty { comps?.queryItems = query }
+        guard let url = comps?.url else { throw APIError.invalidURL }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.timeoutInterval = 30
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token = token, !token.isEmpty {
+            req.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         }
-        var request = URLRequest(url: url)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 25
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw URLError(.badServerResponse)
+        if let body = body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        return try JSONDecoder().decode(T.self, from: data)
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: req)
+        } catch {
+            throw APIError.network("Нет соединения с сервером")
+        }
+
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if !(200...299).contains(status) {
+            if let errBody = try? JSONDecoder().decode(ErrorBody.self, from: data),
+               let msg = errBody.error, !msg.isEmpty {
+                throw APIError.server(msg)
+            }
+            throw APIError.server("Ошибка сервера (\(status))")
+        }
+
+        let decoded: T
+        do {
+            decoded = try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw APIError.decoding
+        }
+        if let r = decoded as? APIResponse, r.ok == false {
+            throw APIError.server(r.error ?? "Ошибка запроса")
+        }
+        return decoded
     }
 
-    func fetchTracks() async throws -> [Track] {
-        let response = try await fetchJSON("/api/tracks.php?action=list", as: TracksResponse.self)
-        return response.tracks ?? []
+    // MARK: - Каталог
+
+    func tracks() async throws -> [Track] {
+        let r: TracksResponse = try await request("/api/tracks.php", query: [URLQueryItem(name: "action", value: "list")])
+        return r.tracks ?? []
     }
 
-    func fetchAlbums() async throws -> [Album] {
-        let response = try await fetchJSON("/api/albums.php?action=list", as: AlbumsResponse.self)
-        return response.albums ?? []
+    func tracksPage(offset: Int, limit: Int = 50) async throws -> [Track] {
+        let r: TracksResponse = try await request("/api/tracks.php", query: [
+            URLQueryItem(name: "action", value: "page"),
+            URLQueryItem(name: "offset", value: "\(offset)"),
+            URLQueryItem(name: "limit", value: "\(limit)")
+        ])
+        return r.tracks ?? []
     }
+
+    func searchTracks(q: String, tag: String = "", offset: Int = 0, limit: Int = 50) async throws -> [Track] {
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "action", value: "search"),
+            URLQueryItem(name: "q", value: q),
+            URLQueryItem(name: "offset", value: "\(offset)"),
+            URLQueryItem(name: "limit", value: "\(limit)")
+        ]
+        if !tag.isEmpty { items.append(URLQueryItem(name: "tag", value: tag)) }
+        let r: TracksResponse = try await request("/api/tracks.php", query: items)
+        return r.tracks ?? []
+    }
+
+    func track(id: String) async throws -> Track {
+        let r: TrackResponse = try await request("/api/tracks.php", query: [
+            URLQueryItem(name: "action", value: "one"),
+            URLQueryItem(name: "id", value: id)
+        ])
+        guard let track = r.track else { throw APIError.server("Трек не найден") }
+        return track
+    }
+
+    func albums() async throws -> [Album] {
+        let r: AlbumsResponse = try await request("/api/albums.php", query: [URLQueryItem(name: "action", value: "list")])
+        return r.albums ?? []
+    }
+
+    func album(id: String) async throws -> Album {
+        let r: AlbumResponse = try await request("/api/albums.php", query: [
+            URLQueryItem(name: "action", value: "one"),
+            URLQueryItem(name: "id", value: id)
+        ])
+        guard let album = r.album else { throw APIError.server("Альбом не найден") }
+        return album
+    }
+
+    func artists() async throws -> [Artist] {
+        let r: ArtistsResponse = try await request("/api/artists.php", query: [URLQueryItem(name: "action", value: "list")])
+        return r.artists ?? []
+    }
+
+    func artist(id: String) async throws -> ArtistResponse {
+        try await request("/api/artists.php", query: [
+            URLQueryItem(name: "action", value: "one"),
+            URLQueryItem(name: "id", value: id)
+        ])
+    }
+
+    // MARK: - Авторизация и аккаунт
+
+    func register(login: String, email: String, password: String, firstName: String, lastName: String) async throws -> RegisterResponse {
+        try await request("/api/auth.php", query: [URLQueryItem(name: "action", value: "register")], method: "POST", body: [
+            "login": login,
+            "email": email,
+            "password": password,
+            "firstName": firstName,
+            "lastName": lastName
+        ])
+    }
+
+    func login(login: String, password: String) async throws -> LoginResponse {
+        try await request("/api/auth.php", query: [URLQueryItem(name: "action", value: "login")], method: "POST", body: [
+            "login": login,
+            "password": password
+        ])
+    }
+
+    func logout() async throws -> SimpleResponse {
+        try await request("/api/auth.php", query: [URLQueryItem(name: "action", value: "logout")], method: "POST", body: [:])
+    }
+
+    func accountProfile() async throws -> User {
+        let r: MeResponse = try await request("/api/account.php", query: [URLQueryItem(name: "action", value: "profile")])
+        guard let user = r.user else { throw APIError.server("Профиль недоступен") }
+        return user
+    }
+
+    func accountUpdate(email: String, firstName: String, lastName: String) async throws -> User {
+        let r: MeResponse = try await request("/api/account.php", query: [URLQueryItem(name: "action", value: "update")], method: "POST", body: [
+            "email": email,
+            "firstName": firstName,
+            "lastName": lastName
+        ])
+        guard let user = r.user else { throw APIError.server("Профиль не обновлён") }
+        return user
+    }
+
+    func accountPassword(current: String, new: String) async throws -> SimpleResponse {
+        try await request("/api/account.php", query: [URLQueryItem(name: "action", value: "password")], method: "POST", body: [
+            "currentPassword": current,
+            "newPassword": new
+        ])
+    }
+
+    // MARK: - Избранное
+
+    func favorites() async throws -> [Track] {
+        let r: TracksResponse = try await request("/api/favorites.php", query: [URLQueryItem(name: "action", value: "list")])
+        return r.tracks ?? []
+    }
+
+    func favoriteAdd(_ trackId: String) async throws -> SimpleResponse {
+        try await request("/api/favorites.php", query: [URLQueryItem(name: "action", value: "add")], method: "POST", body: ["trackId": trackId])
+    }
+
+    func favoriteRemove(_ trackId: String) async throws -> SimpleResponse {
+        try await request("/api/favorites.php", query: [URLQueryItem(name: "action", value: "remove")], method: "POST", body: ["trackId": trackId])
+    }
+
+    // MARK: - Дизлайки
+
+    func dislikes() async throws -> [Track] {
+        let r: TracksResponse = try await request("/api/dislikes.php", query: [URLQueryItem(name: "action", value: "list")])
+        return r.tracks ?? []
+    }
+
+    func dislikeAdd(_ trackId: String) async throws -> SimpleResponse {
+        try await request("/api/dislikes.php", query: [URLQueryItem(name: "action", value: "add")], method: "POST", body: ["trackId": trackId])
+    }
+
+    func dislikeRemove(_ trackId: String) async throws -> SimpleResponse {
+        try await request("/api/dislikes.php", query: [URLQueryItem(name: "action", value: "remove")], method: "POST", body: ["trackId": trackId])
+    }
+
+    // MARK: - Плейлисты
+
+    func playlists() async throws -> [Playlist] {
+        let r: PlaylistsResponse = try await request("/api/playlists.php", query: [URLQueryItem(name: "action", value: "list")])
+        return r.playlists ?? []
+    }
+
+    func playlistCreate(name: String) async throws -> PlaylistCreatedResponse {
+        try await request("/api/playlists.php", query: [URLQueryItem(name: "action", value: "create")], method: "POST", body: ["name": name])
+    }
+
+    func playlistAdd(playlistId: Int, trackId: String) async throws -> SimpleResponse {
+        try await request("/api/playlists.php", query: [URLQueryItem(name: "action", value: "add")], method: "POST", body: [
+            "playlistId": playlistId,
+            "trackId": trackId
+        ])
+    }
+
+    func playlistRemove(playlistId: Int, trackId: String) async throws -> SimpleResponse {
+        try await request("/api/playlists.php", query: [URLQueryItem(name: "action", value: "remove")], method: "POST", body: [
+            "playlistId": playlistId,
+            "trackId": trackId
+        ])
+    }
+
+    func playlistRename(playlistId: Int, name: String) async throws -> SimpleResponse {
+        try await request("/api/playlists.php", query: [URLQueryItem(name: "action", value: "rename")], method: "POST", body: [
+            "playlistId": playlistId,
+            "name": name
+        ])
+    }
+
+    func playlistDelete(playlistId: Int) async throws -> SimpleResponse {
+        try await request("/api/playlists.php", query: [URLQueryItem(name: "action", value: "delete")], method: "POST", body: [
+            "playlistId": playlistId
+        ])
+    }
+
+    // MARK: - История
+
+    func history() async throws -> [Track] {
+        let r: TracksResponse = try await request("/api/history.php", query: [URLQueryItem(name: "action", value: "list")])
+        return r.tracks ?? []
+    }
+
+    func historyAdd(_ trackId: String) async throws -> SimpleResponse {
+        try await request("/api/history.php", query: [URLQueryItem(name: "action", value: "add")], method: "POST", body: ["trackId": trackId])
+    }
+
+    // MARK: - URL-хелперы
 
     static func streamURL(for track: Track) -> URL? {
         let encoded = track.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? track.id
@@ -37,8 +285,91 @@ final class APIClient {
 
     static func coverURL(_ cover: String?) -> URL? {
         guard let raw = cover?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if raw.lowercased().hasSuffix("/app/metadata/cover.png") { return nil }
         if raw.lowercased().hasPrefix("http") { return URL(string: raw) }
         if raw.hasPrefix("/") { return URL(string: baseURL + raw) }
         return URL(string: baseURL + "/app/" + raw)
     }
+}
+
+// MARK: - Ответы API
+
+struct TracksResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let tracks: [Track]?
+}
+
+struct TrackResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let track: Track?
+}
+
+struct AlbumsResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let albums: [Album]?
+}
+
+struct AlbumResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let album: Album?
+}
+
+struct ArtistsResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let artists: [Artist]?
+}
+
+struct ArtistResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let artist: Artist?
+    let tracks: [Track]?
+    let albums: [Album]?
+}
+
+struct LoginResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let token: String?
+    let user: User?
+}
+
+struct RegisterResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let userId: String?
+    let login: String?
+    let name: String?
+}
+
+struct MeResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let user: User?
+}
+
+struct PlaylistsResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let playlists: [Playlist]?
+}
+
+struct PlaylistCreatedResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let id: Int?
+    let name: String?
+}
+
+struct SimpleResponse: Codable, APIResponse {
+    let ok: Bool?
+    let error: String?
+    let updated: Bool?
+    let added: Bool?
+    let removed: Bool?
 }

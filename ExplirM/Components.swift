@@ -1,5 +1,7 @@
 import SwiftUI
 
+// MARK: - TAQ
+
 extension TAQTag {
     var borderColor: Color {
         switch self {
@@ -47,7 +49,10 @@ struct TAQBadge: View {
     }
 }
 
+// MARK: - Обложка
+
 struct CoverView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let url: URL?
     var size: CGFloat = 52
     var radius: CGFloat = 12
@@ -57,7 +62,7 @@ struct CoverView: View {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(
                     LinearGradient(
-                        gradient: Gradient(colors: [Theme.coverBlue, Theme.coverBlueDark]),
+                        gradient: Gradient(colors: [theme.c.coverBlue, theme.c.coverBlueDark]),
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
@@ -72,6 +77,8 @@ struct CoverView: View {
                         image
                             .resizable()
                             .scaledToFill()
+                    } else {
+                        Color.clear
                     }
                 }
             }
@@ -85,7 +92,10 @@ struct CoverView: View {
     }
 }
 
+// MARK: - Кнопка лайка
+
 struct StarButton: View {
+    @EnvironmentObject private var theme: ThemeStore
     let isLiked: Bool
     var size: CGFloat = 20
     let action: () -> Void
@@ -94,7 +104,7 @@ struct StarButton: View {
         Button(action: action) {
             Image(systemName: isLiked ? "star.fill" : "star")
                 .font(.system(size: size, weight: .semibold))
-                .foregroundColor(isLiked ? Theme.ink : Color(white: 0.55))
+                .foregroundColor(isLiked ? theme.c.ink : theme.c.muted.opacity(0.8))
                 .frame(width: 36, height: 36)
                 .contentShape(Rectangle())
         }
@@ -102,16 +112,23 @@ struct StarButton: View {
     }
 }
 
+// MARK: - Строка трека
+
 struct TrackRowView: View {
+    @EnvironmentObject private var theme: ThemeStore
     let track: Track
-    let isCurrent: Bool
-    let isPlaying: Bool
-    let isLiked: Bool
-    let onTap: () -> Void
-    let onLike: () -> Void
+    var isCurrent: Bool = false
+    var isPlaying: Bool = false
+    var isLiked: Bool = false
+    var isDisliked: Bool = false
+    var onTap: () -> Void
+    var onLike: (() -> Void)? = nil
+    var onDislike: (() -> Void)? = nil
+    var onAddToPlaylist: (() -> Void)? = nil
+    var onRemove: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button(action: onTap) {
                 HStack(spacing: 10) {
                     CoverView(url: APIClient.coverURL(track.cover), size: 50, radius: 12)
@@ -119,7 +136,7 @@ struct TrackRowView: View {
                         HStack(spacing: 5) {
                             Text(track.title)
                                 .font(.system(size: 14.5, weight: .bold))
-                                .foregroundColor(Theme.ink)
+                                .foregroundColor(theme.c.ink)
                                 .lineLimit(1)
                             if let tag = TAQTag.normalize(track.taq) {
                                 TAQBadge(tag: tag)
@@ -127,31 +144,67 @@ struct TrackRowView: View {
                         }
                         Text(track.artist)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(Theme.muted)
+                            .foregroundColor(theme.c.muted)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Text(formatTime(track.durationValue))
                         .font(.system(size: 12, weight: .bold))
                         .monospacedDigit()
-                        .foregroundColor(Theme.muted)
+                        .foregroundColor(theme.c.muted)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            StarButton(isLiked: isLiked, size: 18, action: onLike)
+            if let onLike = onLike {
+                StarButton(isLiked: isLiked, size: 18, action: onLike)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .glassCard(radius: 18)
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(isCurrent ? Theme.green.opacity(0.65) : Color.clear, lineWidth: 1.5)
+                .stroke(isCurrent ? theme.c.green.opacity(0.7) : Color.clear, lineWidth: 1.5)
         )
+        .contextMenu {
+            if let onLike = onLike {
+                Button {
+                    onLike()
+                } label: {
+                    Label(isLiked ? "Убрать из избранного" : "В избранное", systemImage: isLiked ? "star.slash" : "star")
+                }
+            }
+            if let onDislike = onDislike {
+                Button {
+                    onDislike()
+                } label: {
+                    Label(isDisliked ? "Убрать из дизлайков" : "Не нравится", systemImage: "hand.thumbsdown")
+                }
+            }
+            if let onAddToPlaylist = onAddToPlaylist {
+                Button {
+                    onAddToPlaylist()
+                } label: {
+                    Label("В плейлист…", systemImage: "text.badge.plus")
+                }
+            }
+            if let onRemove = onRemove {
+                Button(role: .destructive) {
+                    onRemove()
+                } label: {
+                    Label("Убрать", systemImage: "trash")
+                }
+            }
+        }
     }
 }
 
+// MARK: - Прогресс-бар с перемоткой
+
 struct PlayerProgressBar: View {
+    @EnvironmentObject private var theme: ThemeStore
     let current: Double
     let duration: Double
     let onSeek: (Double) -> Void
@@ -173,18 +226,12 @@ struct PlayerProgressBar: View {
             let filled = max(0, min(width, width * fraction))
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(
-                        LinearGradient(
-                            gradient: Gradient(colors: [Color(white: 0.70), Color(white: 0.79)]),
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
+                    .fill(theme.c.muted.opacity(0.25))
                     .frame(height: barHeight)
                 Capsule()
                     .fill(
                         LinearGradient(
-                            gradient: Gradient(colors: [Theme.greenLight, Theme.green]),
+                            gradient: Gradient(colors: [theme.c.greenLight, theme.c.green]),
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -192,7 +239,7 @@ struct PlayerProgressBar: View {
                     .frame(width: filled, height: barHeight)
                 Circle()
                     .fill(Color.white)
-                    .overlay(Circle().stroke(Theme.green, lineWidth: 2))
+                    .overlay(Circle().stroke(theme.c.green, lineWidth: 2))
                     .frame(width: 18, height: 18)
                     .shadow(color: Color.black.opacity(0.2), radius: 2, x: 0, y: 1)
                     .offset(x: filled - 9)
@@ -215,5 +262,98 @@ struct PlayerProgressBar: View {
             )
         }
         .frame(height: 24)
+    }
+}
+
+// MARK: - Заголовок секции
+
+struct SectionHeader: View {
+    @EnvironmentObject private var theme: ThemeStore
+    let title: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundColor(theme.c.ink)
+            Spacer()
+            if let actionTitle = actionTitle, let action = action {
+                Button(action: action) {
+                    Text(actionTitle)
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundColor(theme.c.blue)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// MARK: - Пустые состояния
+
+struct EmptyCard: View {
+    @EnvironmentObject private var theme: ThemeStore
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(theme.c.muted)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(radius: 18)
+    }
+}
+
+struct LoadingCard: View {
+    @EnvironmentObject private var theme: ThemeStore
+    var text: String = "Загрузка…"
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(theme.c.muted)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 18)
+    }
+}
+
+// MARK: - Карточка альбома (горизонтальная)
+
+struct AlbumCardView: View {
+    @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var library: LibraryStore
+    let album: Album
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CoverView(url: APIClient.coverURL(album.cover_url), size: 70, radius: 14)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(album.name)
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundColor(theme.c.ink)
+                    .lineLimit(1)
+                Text((album.artists?.isEmpty == false ? album.artists! : "Исполнитель"))
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundColor(theme.c.ink)
+                    .lineLimit(1)
+                Text("Треков: \(library.albumCount(for: album))")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundColor(theme.c.ink)
+                    .padding(.top, 4)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 18)
     }
 }
