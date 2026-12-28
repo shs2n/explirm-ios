@@ -96,15 +96,12 @@ struct RootView: View {
                 }
             }
         }
-        .task {
+        .task { @MainActor in
             if !didBootstrap {
                 didBootstrap = true
                 await library.load()
                 await session.bootstrap()
-                let tracks = library.tracks
-                await MainActor.run {
-                    player.restoreLastPlayed(from: tracks)
-                }
+                player.restoreLastPlayed(from: library.tracks)
             }
         }
         .onChange(of: player.isPlaying) { playing in

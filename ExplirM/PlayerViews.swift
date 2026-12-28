@@ -369,7 +369,7 @@ struct QueueSheet: View {
                 } else {
                     ScrollView(showsIndicators: false) {
                         LazyVStack(spacing: 8) {
-                            ForEach(Array(player.queue.enumerated()), id: \.element.id) { index, track in
+                            ForEach(Array(player.queue.enumerated()), id: \.offset) { index, track in
                                 Button {
                                     player.play(track, in: player.queue)
                                     dismiss()
