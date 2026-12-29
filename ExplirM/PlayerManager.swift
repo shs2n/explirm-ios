@@ -38,6 +38,7 @@ final class PlayerManager: ObservableObject {
     private var artTask: Task<Void, Never>?
     private var currentIndex: Int = -1
     private var lastSyncedSecond: Int = -1
+    private var fallbackTracks = Set<String>()
 
     private let defaults = UserDefaults.standard
     private let lastTrackKey = "explirm_last_track"
@@ -212,7 +213,7 @@ final class PlayerManager: ObservableObject {
             return AVPlayerItem(url: local)
         }
         guard let url = APIClient.streamURL(for: track) else { return nil }
-        let options: [String: Any] = [AVURLAssetOutOfBandMIMETypeKey: "audio/mpeg"]
+        let options: [String: Any] = ["AVURLAssetOutOfBandMIMETypeKey": "audio/mpeg"]
         let asset = AVURLAsset(url: url, options: options)
         return AVPlayerItem(asset: asset)
     }
@@ -237,9 +238,7 @@ final class PlayerManager: ObservableObject {
         statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 if item.status == .failed {
-                    self?.isBuffering = false
-                    self?.isPlaying = false
-                    self?.errorMessage = item.error?.localizedDescription ?? "Не удалось воспроизвести трек"
+                    self?.handleRemoteFailure()
                 }
             }
         }
@@ -261,6 +260,62 @@ final class PlayerManager: ObservableObject {
             isPlaying = false
         }
         updateNowPlaying(track)
+    }
+
+    private func handleRemoteFailure() {
+        guard let cur = current else {
+            isBuffering = false
+            isPlaying = false
+            return
+        }
+        if fallbackTracks.contains(cur.id) {
+            isBuffering = false
+            isPlaying = false
+            errorMessage = "Не удалось воспроизвести трек"
+            return
+        }
+        fallbackTracks.insert(cur.id)
+        guard let url = APIClient.streamURL(for: cur) else {
+            isBuffering = false
+            isPlaying = false
+            errorMessage = "Некорректная ссылка на трек"
+            return
+        }
+        isBuffering = true
+        errorMessage = nil
+        let expectedId = cur.id
+        let startAt = currentTime
+        Task { [weak self] in
+            guard let self = self else { return }
+            do {
+                let (tmp, resp) = try await URLSession.shared.download(from: url)
+                guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                    throw URLError(.badServerResponse)
+                }
+                let dst = FileManager.default.temporaryDirectory.appendingPathComponent(expectedId + ".mp3")
+                try? FileManager.default.removeItem(at: dst)
+                try FileManager.default.moveItem(at: tmp, to: dst)
+                guard self.current?.id == expectedId else { return }
+                self.statusObserver?.invalidate()
+                let item = AVPlayerItem(url: dst)
+                self.player.replaceCurrentItem(with: item)
+                if startAt > 0 {
+                    let t = CMTime(seconds: startAt, preferredTimescale: 600)
+                    self.player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
+                }
+                self.configureAudioSession()
+                self.player.play()
+                self.isPlaying = true
+                self.hasPlayed = true
+                self.isBuffering = false
+            } catch {
+                if self.current?.id == expectedId {
+                    self.isBuffering = false
+                    self.isPlaying = false
+                    self.errorMessage = "Не удалось воспроизвести трек"
+                }
+            }
+        }
     }
 
     func play(_ track: Track, in list: [Track]? = nil) {
