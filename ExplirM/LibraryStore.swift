@@ -24,9 +24,7 @@ enum DownloadStorage {
         return dir
     }
 
-    static func fileURL(id: String) -> URL {
-        directory().appendingPathComponent(id + ".mp3")
-    }
+    static func fileURL(id: String) -> URL { directory().appendingPathComponent(id + ".mp3") }
 
     static func existingURL(id: String) -> URL? {
         let f = fileURL(id: id)
@@ -41,6 +39,7 @@ enum DownloadStorage {
 
 extension Notification.Name {
     static let explorirDownloadsChanged = Notification.Name("explirm_downloads_changed")
+    static let presentAddToPlaylist = Notification.Name("explirm_present_add_to_playlist")
 }
 
 @MainActor
@@ -52,6 +51,13 @@ final class LibraryStore: ObservableObject {
     @Published var isLoading = false
     @Published var errorText: String?
 
+    // Пакетное скачивание (для «Скачать все» в избранном)
+    @Published var batchActive = false
+    @Published var batchTotal = 0
+    @Published var batchDone = 0
+    @Published var batchFailed = 0
+    @Published var batchCurrentTitle = ""
+
     private var loaded = false
     private let downloadsKey = "explirm_downloads"
 
@@ -62,9 +68,7 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    var singles: [Track] {
-        tracks.filter { $0.albumName == "Single" }
-    }
+    var singles: [Track] { tracks.filter { $0.albumName == "Single" } }
 
     func load(force: Bool = false) async {
         if isLoading { return }
@@ -81,20 +85,13 @@ final class LibraryStore: ObservableObject {
             artists = artistsRes
             loaded = true
         } catch {
-            if tracks.isEmpty && albums.isEmpty {
-                errorText = "Не удалось загрузить библиотеку"
-            }
+            if tracks.isEmpty && albums.isEmpty { errorText = "Не удалось загрузить библиотеку" }
         }
         isLoading = false
     }
 
-    func track(by id: String) -> Track? {
-        tracks.first { $0.id == id }
-    }
-
-    func album(by id: String) -> Album? {
-        albums.first { $0.id == id }
-    }
+    func track(by id: String) -> Track? { tracks.first { $0.id == id } }
+    func album(by id: String) -> Album? { albums.first { $0.id == id } }
 
     func albumCount(for album: Album) -> Int {
         if let c = album.tracks_count { return c }
@@ -106,15 +103,10 @@ final class LibraryStore: ObservableObject {
         return tracks.filter { $0.albumName == album.name }
     }
 
-    func favoriteTracks(_ ids: Set<String>) -> [Track] {
-        tracks.filter { ids.contains($0.id) }
-    }
-
     func orderedTracks(_ ids: [String]) -> [Track] {
         var out: [Track] = []
         var seen = Set<String>()
-        for id in ids {
-            if seen.contains(id) { continue }
+        for id in ids where !seen.contains(id) {
             if let t = track(by: id) {
                 out.append(t)
                 seen.insert(id)
@@ -127,13 +119,9 @@ final class LibraryStore: ObservableObject {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return ([], [], []) }
         let tr = tracks.filter {
-            $0.title.lowercased().contains(q)
-                || $0.artist.lowercased().contains(q)
-                || $0.albumName.lowercased().contains(q)
+            $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q) || $0.albumName.lowercased().contains(q)
         }
-        let al = albums.filter {
-            $0.name.lowercased().contains(q) || (($0.artists ?? "").lowercased().contains(q))
-        }
+        let al = albums.filter { $0.name.lowercased().contains(q) || (($0.artists ?? "").lowercased().contains(q)) }
         let ar = artists.filter { $0.name.lowercased().contains(q) }
         return (tr, al, ar)
     }
@@ -146,9 +134,7 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    func isDownloaded(_ id: String) -> Bool {
-        downloads.contains { $0.id == id }
-    }
+    func isDownloaded(_ id: String) -> Bool { downloads.contains { $0.id == id } }
 
     @discardableResult
     func download(_ track: Track) async -> Bool {
@@ -162,14 +148,9 @@ final class LibraryStore: ObservableObject {
             try FileManager.default.moveItem(at: tmp, to: dst)
             let size = DownloadStorage.fileSize(id: track.id)
             let item = DownloadedTrack(
-                id: track.id,
-                title: track.title,
-                artist: track.artist,
-                taq: track.taq,
-                duration: track.durationValue,
-                cover: track.cover,
-                fileName: track.id + ".mp3",
-                size: size
+                id: track.id, title: track.title, artist: track.artist, taq: track.taq,
+                duration: track.durationValue, cover: track.cover,
+                fileName: track.id + ".mp3", size: size
             )
             downloads.removeAll { $0.id == track.id }
             downloads.insert(item, at: 0)
@@ -181,9 +162,30 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func startBatchDownload(_ list: [Track]) {
+        guard !batchActive else { return }
+        let targets = list.filter { $0.blocked != true }
+        batchTotal = targets.count
+        batchDone = 0
+        batchFailed = 0
+        batchCurrentTitle = ""
+        if targets.isEmpty { return }
+        batchActive = true
+        Task { [weak self] in
+            guard let self = self else { return }
+            for t in targets {
+                self.batchCurrentTitle = t.title
+                let ok = await self.download(t)
+                if ok { self.batchDone += 1 } else { self.batchFailed += 1; self.batchDone += 1 }
+            }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            self.batchActive = false
+            self.batchCurrentTitle = ""
+        }
+    }
+
     func removeDownload(_ id: String) {
-        let f = DownloadStorage.fileURL(id: id)
-        try? FileManager.default.removeItem(at: f)
+        try? FileManager.default.removeItem(at: DownloadStorage.fileURL(id: id))
         downloads.removeAll { $0.id == id }
         saveDownloads()
         NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
@@ -192,9 +194,7 @@ final class LibraryStore: ObservableObject {
     func removeAllDownloads() {
         let dir = DownloadStorage.directory()
         if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-            for f in files {
-                try? FileManager.default.removeItem(at: f)
-            }
+            for f in files { try? FileManager.default.removeItem(at: f) }
         }
         downloads = []
         saveDownloads()
@@ -205,7 +205,14 @@ final class LibraryStore: ObservableObject {
         downloads.reduce(Int64(0)) { $0 + $1.size }
     }
 
-    func memoryStats() -> (music: Int64, interface: Int64, files: Int) {
+    func storageInfo() -> (total: Int64, free: Int64) {
+        let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
+        let total = (attrs?[.systemSize] as? NSNumber)?.int64Value ?? 0
+        let free = (attrs?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        return (total, free)
+    }
+
+    func memoryStats() -> (phone: Int64, music: Int64, interface: Int64, files: Int, total: Int64, free: Int64) {
         var iface: Int64 = Int64(URLCache.shared.currentDiskUsage)
         var files = 0
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -218,7 +225,11 @@ final class LibraryStore: ObservableObject {
                 }
             }
         }
-        return (downloadsBytes, iface, files)
+        let music = downloadsBytes
+        let st = storageInfo()
+        let usedTotal = max(0, st.total - st.free)
+        let phone = max(0, usedTotal - music - iface)
+        return (phone, music, iface, files, st.total, st.free)
     }
 
     func resetLibrary() {

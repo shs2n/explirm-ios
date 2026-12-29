@@ -6,19 +6,25 @@ struct HomeView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var player: PlayerManager
     @Binding var path: [Route]
-    @State private var showVersionSheet = false
+
+    @State private var updateInfo: UpdateInfo?
+    @State private var showUpdateSheet = false
+    @State private var updateText = ""
+    @State private var updateSheetTitle = ""
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                versionPlaque
+                if theme.showUpdateBanner, let info = updateInfo {
+                    updateBanner(info)
+                }
 
-                if let info = player.continueInfo {
+                if theme.showContinueHint, let info = player.continueInfo {
                     continueCard(info.track, position: info.position, duration: info.duration)
                 }
 
                 if library.isLoading && library.tracks.isEmpty {
-                    LoadingCard(text: "Загрузка библиотеки…")
+                    SkeletonList(count: 6)
                 } else if let err = library.errorText, library.tracks.isEmpty {
                     EmptyCard(text: err)
                 } else {
@@ -30,32 +36,32 @@ struct HomeView: View {
             .padding(.top, 8)
             .padding(.bottom, 16)
         }
-        .refreshable {
-            await library.load(force: true)
+        .refreshable { await library.load(force: true) }
+        .task {
+            if theme.showUpdateBanner, updateInfo == nil {
+                let check = await APIClient.shared.checkClientUpdate()
+                if check.hasUpdate { updateInfo = check.info }
+            }
         }
-        .sheet(isPresented: $showVersionSheet) {
-            VersionSheet()
+        .sheet(isPresented: $showUpdateSheet) {
+            SwiftedDataSheet(title: updateSheetTitle, text: updateText)
                 .environmentObject(theme)
         }
     }
 
-    // MARK: - Плашка версии
+    // MARK: - Плашка обновления (опционально)
 
-    private var versionPlaque: some View {
+    private func updateBanner(_ info: UpdateInfo) -> some View {
         Button {
-            showVersionSheet = true
+            openUpdate(info)
         } label: {
             HStack(spacing: 10) {
                 ZStack {
-                    Circle()
-                        .stroke(theme.c.green.opacity(0.5), lineWidth: 1.5)
-                        .frame(width: 20, height: 20)
-                    Circle()
-                        .fill(theme.c.green)
-                        .frame(width: 8, height: 8)
+                    Circle().stroke(theme.c.green.opacity(0.5), lineWidth: 1.5).frame(width: 20, height: 20)
+                    Circle().fill(theme.c.green).frame(width: 8, height: 8)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Новая, свежая, \(AppInfo.version)!")
+                    Text("Доступно обновление \(info.release)")
                         .font(.system(size: 15, weight: .heavy))
                         .foregroundColor(theme.c.ink)
                     Text("Нажмите, чтобы узнать подробности")
@@ -70,6 +76,27 @@ struct HomeView: View {
             .glassCard(radius: 16)
         }
         .buttonStyle(.plain)
+    }
+
+    private func openUpdate(_ info: UpdateInfo) {
+        updateSheetTitle = "Обновление \(info.release)"
+        updateText = ""
+        showUpdateSheet = true
+        let fallback = info.changelog.isEmpty ? "1. Содержит новые функции\n2. Обновляет Expire Time" : info.changelog
+        Task {
+            var text = ""
+            if let url = APIClient.swiftedDataURL(release: info.release) {
+                if let (d, resp) = try? await URLSession.shared.data(from: url),
+                   let code = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(code),
+                   let s = String(data: d, encoding: .utf8),
+                   !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    text = s
+                }
+            }
+            await MainActor.run {
+                updateText = text.isEmpty ? fallback : text
+            }
+        }
     }
 
     // MARK: - Продолжить прослушивание
@@ -109,8 +136,7 @@ struct HomeView: View {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(theme.c.muted.opacity(0.25))
-                                Capsule().fill(theme.c.green)
-                                    .frame(width: max(0, geo.size.width * CGFloat(pct)))
+                                Capsule().fill(theme.accent).frame(width: max(0, geo.size.width * CGFloat(pct)))
                             }
                         }
                         .frame(height: 4)
@@ -197,64 +223,39 @@ struct HomeView: View {
     }
 }
 
-// MARK: - О версии
+// MARK: - Лист Swifted*.data
 
-struct VersionSheet: View {
+struct SwiftedDataSheet: View {
     @EnvironmentObject private var theme: ThemeStore
     @Environment(\.dismiss) private var dismiss
+    let title: String
+    let text: String
 
     var body: some View {
         ZStack {
             AppBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("ExplirM \(AppInfo.version)")
-                            .font(.system(size: 22, weight: .heavy))
-                            .foregroundColor(theme.c.ink)
-                        Spacer()
-                        Button("Закрыть") { dismiss() }
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(theme.c.blue)
-                    }
-                    .padding(.top, 6)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Что нового")
-                            .font(.system(size: 16, weight: .heavy))
-                            .foregroundColor(theme.c.ink)
-                        bullet("Полностью нативный SwiftUI-клиент без WebView")
-                        bullet("Liquid Glass-панели на iOS 26")
-                        bullet("Настройки как в вебе: память, загрузки, настройки клиента, обновления")
-                        bullet("Вкладка «Я» как в вебе: вход, регистрация, профиль, избранное, дизлайки")
-                        bullet("Плеер: очередь, перемешивание, повтор, фон и Now Playing")
-                        bullet("Аккаунт: вход, регистрация, профиль, смена пароля")
-                        bullet("Поиск по серверу: треки, альбомы, исполнители")
-                        bullet("Темы оформления: EM7 (Light), EM7 (Dark), EM7 (OLED)")
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(radius: 18)
-
-                    Text("Данные: m.explir.ru")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(theme.c.muted)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(title)
+                        .font(.system(size: 20, weight: .heavy))
+                        .foregroundColor(theme.c.ink)
+                    Spacer()
+                    Button("Закрыть") { dismiss() }
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(theme.c.blue)
                 }
-                .padding(16)
+                .padding(.top, 6)
+
+                ScrollView(showsIndicators: false) {
+                    Text(text)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(theme.c.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .padding(16)
         }
         .preferredColorScheme(theme.colorScheme)
-    }
-
-    private func bullet(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Circle()
-                .fill(theme.c.green)
-                .frame(width: 6, height: 6)
-                .padding(.top, 6)
-            Text(text)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(theme.c.ink)
-        }
     }
 }

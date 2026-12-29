@@ -6,6 +6,8 @@ final class SessionStore: ObservableObject {
     @Published var token: String?
     @Published var favoriteIDs: Set<String> = []
     @Published var dislikeIDs: Set<String> = []
+    @Published var favoriteTracks: [Track] = []
+    @Published var dislikeTracks: [Track] = []
     @Published var playlists: [Playlist] = []
     @Published var historyIDs: [String] = []
     @Published var isBusy = false
@@ -116,9 +118,11 @@ final class SessionStore: ObservableObject {
 
     private func refreshServerData() async {
         if let favs = try? await APIClient.shared.favorites() {
+            favoriteTracks = favs
             favoriteIDs = Set(favs.map { $0.id })
         }
         if let dls = try? await APIClient.shared.dislikes() {
+            dislikeTracks = dls
             dislikeIDs = Set(dls.map { $0.id })
         }
         if let pls = try? await APIClient.shared.playlists() {
@@ -286,45 +290,59 @@ final class SessionStore: ObservableObject {
     func isFavorite(_ id: String) -> Bool { favoriteIDs.contains(id) }
     func isDisliked(_ id: String) -> Bool { dislikeIDs.contains(id) }
 
-    func toggleFavorite(_ id: String) async {
+    func toggleFavorite(_ id: String, track: Track? = nil) async {
         if favoriteIDs.contains(id) {
             favoriteIDs.remove(id)
+            favoriteTracks.removeAll { $0.id == id }
             if token != nil {
                 _ = try? await APIClient.shared.favoriteRemove(id)
             } else {
                 localFavorites.remove(id)
                 saveLocalFavorites()
             }
+            ActionLog.log("Избранное: удалено \(id)")
         } else {
             favoriteIDs.insert(id)
+            if let t = track {
+                favoriteTracks.removeAll { $0.id == id }
+                favoriteTracks.insert(t, at: 0)
+            }
             if token != nil {
                 _ = try? await APIClient.shared.favoriteAdd(id)
             } else {
                 localFavorites.insert(id)
                 saveLocalFavorites()
             }
+            ActionLog.log("Избранное: добавлено \(id)")
         }
     }
 
     // MARK: - Дизлайки
 
-    func toggleDislike(_ id: String) async {
+    func toggleDislike(_ id: String, track: Track? = nil) async {
         if dislikeIDs.contains(id) {
             dislikeIDs.remove(id)
+            dislikeTracks.removeAll { $0.id == id }
             if token != nil {
                 _ = try? await APIClient.shared.dislikeRemove(id)
             } else {
                 localDislikes.remove(id)
                 saveLocalDislikes()
             }
+            ActionLog.log("Дизлайк: удалено \(id)")
         } else {
             dislikeIDs.insert(id)
+            if let t = track {
+                dislikeTracks.removeAll { $0.id == id }
+                dislikeTracks.insert(t, at: 0)
+            }
             if token != nil {
                 _ = try? await APIClient.shared.dislikeAdd(id)
             } else {
                 localDislikes.insert(id)
                 saveLocalDislikes()
             }
+            ActionLog.log("Дизлайк: добавлено \(id)")
         }
     }
 
@@ -455,6 +473,8 @@ final class SessionStore: ObservableObject {
         localHistoryIDs = []
         favoriteIDs = []
         dislikeIDs = []
+        favoriteTracks = []
+        dislikeTracks = []
         playlists = []
         historyIDs = []
         let d = UserDefaults.standard

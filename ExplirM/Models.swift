@@ -248,3 +248,140 @@ func formatTime(_ seconds: Double) -> String {
     let secs = total % 60
     return "\(minutes):" + (secs < 10 ? "0\(secs)" : "\(secs)")
 }
+
+// MARK: - Тексты песен (LRC с пословной разметкой)
+
+struct LyricToken: Identifiable, Hashable {
+    let id: Int
+    let t: Double
+    let text: String
+}
+
+struct LyricLine: Identifiable, Hashable {
+    let id: Int
+    let t: Double
+    let text: String
+    let tokens: [LyricToken]
+    let wordLevel: Bool
+}
+
+enum LyricsParser {
+    private static func parseTime(_ mm: String, _ ss: String, _ frac: String?) -> Double {
+        let m = Double(mm) ?? 0
+        let s = Double(ss) ?? 0
+        var f = 0.0
+        if let frac = frac, !frac.isEmpty {
+            if frac.count == 1 { f = (Double(frac) ?? 0) / 10.0 }
+            else if frac.count == 2 { f = (Double(frac) ?? 0) / 100.0 }
+            else { f = (Double(frac) ?? 0) / 1000.0 }
+        }
+        return m * 60.0 + s + f
+    }
+
+    private static func splitWords(_ s: String) -> [String] {
+        s.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    }
+
+    private static func tokenize(_ text: String, start: Double) -> (tokens: [LyricToken], wordLevel: Bool) {
+        var tokens: [LyricToken] = []
+        var lastT = start
+        var lastEnd = 0
+        var hasWord = false
+        let ns = text as NSString
+        let regex = try? NSRegularExpression(pattern: "<(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?>")
+        let matches = regex?.matches(in: text, range: NSRange(location: 0, length: ns.length)) ?? []
+        var idx = 0
+        for m in matches {
+            let before = ns.substring(with: NSRange(location: lastEnd, length: max(0, m.range.location - lastEnd)))
+            for w in splitWords(before) {
+                tokens.append(LyricToken(id: idx, t: lastT, text: w))
+                idx += 1
+            }
+            let mm = ns.substring(with: m.range(at: 1))
+            let ss = ns.substring(with: m.range(at: 2))
+            let fr = m.range(at: 3).location != NSNotFound ? ns.substring(with: m.range(at: 3)) : nil
+            lastT = parseTime(mm, ss, fr)
+            lastEnd = m.range.location + m.range.length
+            hasWord = true
+        }
+        let tail = ns.substring(from: min(lastEnd, ns.length))
+        for w in splitWords(tail) {
+            tokens.append(LyricToken(id: idx, t: lastT, text: w))
+            idx += 1
+        }
+        return (tokens, hasWord)
+    }
+
+    static func parse(_ raw: String) -> [LyricLine] {
+        var lines: [LyricLine] = []
+        var curT = 0.0
+        var curTokens: [LyricToken] = []
+        var curWordLevel = false
+        var hasCur = false
+        let lineRe = try? NSRegularExpression(pattern: "^\\s*\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]\\s*(.*)$")
+        let wordRe = try? NSRegularExpression(pattern: "^\\s*<(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?>\\s*(.*)$")
+        let rawLines = raw.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\u{FEFF}", with: "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+
+        func flush() {
+            guard hasCur else { return }
+            let txt = curTokens.map { $0.text }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !txt.isEmpty && txt != "-" {
+                lines.append(LyricLine(id: 0, t: curT, text: txt, tokens: curTokens, wordLevel: curWordLevel))
+            }
+            hasCur = false
+            curTokens = []
+            curWordLevel = false
+        }
+
+        for raw in rawLines {
+            let ns = raw as NSString
+            let full = NSRange(location: 0, length: ns.length)
+            if let re = lineRe, let m = re.firstMatch(in: raw, range: full) {
+                flush()
+                let mm = ns.substring(with: m.range(at: 1))
+                let ss = ns.substring(with: m.range(at: 2))
+                let fr = m.range(at: 3).location != NSNotFound ? ns.substring(with: m.range(at: 3)) : nil
+                curT = parseTime(mm, ss, fr)
+                let rest = ns.substring(with: m.range(at: 4))
+                let tk = tokenize(rest, start: curT)
+                let txt = tk.tokens.map { $0.text }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                if txt.isEmpty || txt == "-" { continue }
+                curTokens = tk.tokens
+                curWordLevel = tk.wordLevel
+                hasCur = true
+                continue
+            }
+            if let re = wordRe, let m = re.firstMatch(in: raw, range: full), hasCur {
+                let mm = ns.substring(with: m.range(at: 1))
+                let ss = ns.substring(with: m.range(at: 2))
+                let fr = m.range(at: 3).location != NSNotFound ? ns.substring(with: m.range(at: 3)) : nil
+                let wt = parseTime(mm, ss, fr)
+                let rest = ns.substring(with: m.range(at: 4))
+                for w in splitWords(rest) {
+                    curTokens.append(LyricToken(id: curTokens.count, t: wt, text: w))
+                }
+                if !splitWords(rest).isEmpty { curWordLevel = true }
+            }
+        }
+        flush()
+        lines.sort { $0.t < $1.t }
+        return lines.enumerated().map { i, l in LyricLine(id: i, t: l.t, text: l.text, tokens: l.tokens, wordLevel: l.wordLevel) }
+    }
+
+    static func lineIndex(_ lines: [LyricLine], at time: Double) -> Int {
+        var idx = -1
+        for (i, l) in lines.enumerated() {
+            if l.t <= time + 0.06 { idx = i } else { break }
+        }
+        return idx
+    }
+
+    static func wordIndex(_ line: LyricLine, at time: Double) -> Int {
+        guard line.wordLevel else { return -1 }
+        var idx = -1
+        for (i, w) in line.tokens.enumerated() {
+            if w.t <= time + 0.03 { idx = i } else { break }
+        }
+        return idx
+    }
+}

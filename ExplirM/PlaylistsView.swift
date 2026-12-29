@@ -13,10 +13,6 @@ struct PlaylistsView: View {
     @State private var renameName = ""
     @State private var playlistTarget: Track?
 
-    private var favoriteTracks: [Track] {
-        library.tracks.filter { session.favoriteIDs.contains($0.id) }
-    }
-
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
@@ -24,30 +20,6 @@ struct PlaylistsView: View {
                     .font(.system(size: 26, weight: .heavy))
                     .foregroundColor(theme.c.ink)
                     .padding(.top, 8)
-
-                // Избранное
-                SectionHeader(title: "Избранное · \(favoriteTracks.count)", actionTitle: "Все") {
-                    path.append(.favorites)
-                }
-                if favoriteTracks.isEmpty {
-                    EmptyCard(text: "Пока нет любимых треков. Отмечайте звёздочкой — они появятся здесь.")
-                } else {
-                    LazyVStack(spacing: 8) {
-                        ForEach(Array(favoriteTracks.prefix(3))) { track in
-                            TrackRowView(
-                                track: track,
-                                isCurrent: player.current?.id == track.id,
-                                isPlaying: player.isPlaying && player.current?.id == track.id,
-                                isLiked: true,
-                                isDisliked: session.isDisliked(track.id),
-                                onTap: { player.play(track, in: favoriteTracks) },
-                                onLike: { Task { await session.toggleFavorite(track.id) } },
-                                onDislike: { Task { await session.toggleDislike(track.id) } },
-                                onAddToPlaylist: { playlistTarget = track }
-                            )
-                        }
-                    }
-                }
 
                 // Мои плейлисты
                 SectionHeader(title: "Мои плейлисты", actionTitle: "+ Создать") {

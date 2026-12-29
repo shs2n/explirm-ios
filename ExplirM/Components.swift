@@ -41,11 +41,61 @@ struct TAQBadge: View {
             .padding(.horizontal, 4)
             .frame(minWidth: 20, minHeight: 16)
             .background(tag.bgColor)
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(tag.borderColor, lineWidth: 1.2)
-            )
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(tag.borderColor, lineWidth: 1.2))
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+}
+
+// MARK: - Skeleton
+
+struct SkeletonView: View {
+    @EnvironmentObject private var theme: ThemeStore
+    var radius: CGFloat = 10
+    @State private var phase: CGFloat = -1.2
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(theme.c.muted.opacity(theme.c.isDark ? 0.22 : 0.16))
+            .overlay(
+                GeometryReader { geo in
+                    LinearGradient(
+                        colors: [Color.clear, Color.white.opacity(theme.c.isDark ? 0.14 : 0.6), Color.clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: max(40, geo.size.width * 0.6))
+                    .offset(x: phase * geo.size.width)
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .onAppear {
+                withAnimation(.linear(duration: 1.15).repeatForever(autoreverses: false)) {
+                    phase = 1.6
+                }
+            }
+    }
+}
+
+struct SkeletonList: View {
+    @EnvironmentObject private var theme: ThemeStore
+    var count: Int = 4
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(0..<count, id: \.self) { _ in
+                HStack(spacing: 10) {
+                    SkeletonView(radius: 12).frame(width: 50, height: 50)
+                    VStack(alignment: .leading, spacing: 6) {
+                        SkeletonView(radius: 4).frame(height: 12).frame(maxWidth: 180)
+                        SkeletonView(radius: 4).frame(height: 10).frame(maxWidth: 110)
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .glassCard(radius: 18)
+            }
+        }
     }
 }
 
@@ -59,36 +109,39 @@ struct CoverView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        gradient: Gradient(colors: [theme.c.coverBlue, theme.c.coverBlueDark]),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            Text("EM")
-                .font(.system(size: max(10, size * 0.28), weight: .heavy))
-                .italic()
-                .foregroundColor(Color.white.opacity(0.92))
             if let url = url {
                 AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        Color.clear
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFill()
+                    case .failure:
+                        placeholder
+                    case .empty:
+                        SkeletonView(radius: radius)
+                    @unknown default:
+                        placeholder
                     }
                 }
+            } else {
+                placeholder
             }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .stroke(Color(red: 0.15, green: 0.29, blue: 0.56).opacity(0.75), lineWidth: 1.2)
-        )
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            LinearGradient(
+                gradient: Gradient(colors: [theme.c.coverBlue, theme.c.coverBlueDark]),
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Text("EM")
+                .font(.system(size: max(10, size * 0.28), weight: .heavy))
+                .italic()
+                .foregroundColor(Color.white.opacity(0.92))
+        }
     }
 }
 
@@ -102,13 +155,81 @@ struct StarButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isLiked ? "star.fill" : "star")
+            Image(systemName: isLiked ? "heart.fill" : "heart")
                 .font(.system(size: size, weight: .semibold))
-                .foregroundColor(isLiked ? theme.c.ink : theme.c.muted.opacity(0.8))
+                .foregroundColor(isLiked ? theme.c.ink : theme.c.muted.opacity(0.85))
                 .frame(width: 36, height: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Контекстное меню трека (работает везде)
+
+struct TrackContextMenuModifier: ViewModifier {
+    @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var player: PlayerManager
+    let track: Track
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            Button {
+                Task { await session.toggleFavorite(track.id, track: track) }
+            } label: {
+                Label(session.isFavorite(track.id) ? "Убрать из избранного" : "Добавить в избранное", systemImage: session.isFavorite(track.id) ? "heart.slash" : "heart")
+            }
+            Button {
+                Task { await session.toggleDislike(track.id, track: track) }
+            } label: {
+                Label(session.isDisliked(track.id) ? "Убрать из дизлайков" : "Не нравится", systemImage: "hand.thumbsdown")
+            }
+            Button {
+                NotificationCenter.default.post(name: .presentAddToPlaylist, object: track)
+            } label: {
+                Label("Добавить в плейлист", systemImage: "text.badge.plus")
+            }
+            if theme.menuAddQueue {
+                Button {
+                    player.addToQueue(track)
+                } label: {
+                    Label("Добавить в очередь", systemImage: "text.line.last.and.arrowtriangle.forward")
+                }
+            }
+            if theme.menuPlayAfter {
+                Button {
+                    player.playAfterCurrent(track)
+                } label: {
+                    Label("Проиграть после текущего", systemImage: "play.circle")
+                }
+            }
+            if library.isDownloaded(track.id) {
+                Button(role: .destructive) {
+                    library.removeDownload(track.id)
+                } label: {
+                    Label("Удалить загрузку", systemImage: "arrow.down.circle.fill")
+                }
+            } else {
+                Button {
+                    Task { _ = await library.download(track) }
+                } label: {
+                    Label("Скачать", systemImage: "arrow.down.circle")
+                }
+            }
+            if theme.menuShare {
+                ShareLink(item: "\(track.title) — \(track.artist)") {
+                    Label("Поделиться", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    func trackContextMenu(_ track: Track) -> some View {
+        modifier(TrackContextMenuModifier(track: track))
     }
 }
 
@@ -117,6 +238,8 @@ struct StarButton: View {
 struct TrackRowView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var session: SessionStore
+    @EnvironmentObject private var player: PlayerManager
     let track: Track
     var isCurrent: Bool = false
     var isPlaying: Bool = false
@@ -127,6 +250,9 @@ struct TrackRowView: View {
     var onDislike: (() -> Void)? = nil
     var onAddToPlaylist: (() -> Void)? = nil
     var onRemove: (() -> Void)? = nil
+
+    private var liked: Bool { session.isFavorite(track.id) }
+    private var isCur: Bool { isCurrent || player.current?.id == track.id }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -147,6 +273,17 @@ struct TrackRowView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(theme.c.muted)
                             .lineLimit(1)
+                        if theme.devShowID {
+                            Text(track.id)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(theme.c.muted.opacity(0.8))
+                        }
+                        if theme.devShowState && isCur {
+                            Text(player.stateDescription)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(player.errorMessage == nil ? theme.c.green : Color.red)
+                                .lineLimit(2)
+                        }
                     }
                     Spacer(minLength: 4)
                     Text(formatTime(track.durationValue))
@@ -158,60 +295,25 @@ struct TrackRowView: View {
             }
             .buttonStyle(.plain)
 
-            if let onLike = onLike {
-                StarButton(isLiked: isLiked, size: 18, action: onLike)
+            Button {
+                if let onLike = onLike { onLike() } else { Task { await session.toggleFavorite(track.id, track: track) } }
+            } label: {
+                Image(systemName: liked ? "heart.fill" : "heart")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(liked ? theme.c.ink : theme.c.muted.opacity(0.85))
+                    .frame(width: 34, height: 36)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .glassCard(radius: 18)
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(isCurrent ? theme.c.green.opacity(0.7) : Color.clear, lineWidth: 1.5)
+                .stroke(isCur ? theme.accent.opacity(0.75) : Color.clear, lineWidth: 1.5)
         )
-        .contextMenu {
-            if let onLike = onLike {
-                Button {
-                    onLike()
-                } label: {
-                    Label(isLiked ? "Убрать из избранного" : "В избранное", systemImage: isLiked ? "star.slash" : "star")
-                }
-            }
-            if let onDislike = onDislike {
-                Button {
-                    onDislike()
-                } label: {
-                    Label(isDisliked ? "Убрать из дизлайков" : "Не нравится", systemImage: "hand.thumbsdown")
-                }
-            }
-            if let onAddToPlaylist = onAddToPlaylist {
-                Button {
-                    onAddToPlaylist()
-                } label: {
-                    Label("В плейлист…", systemImage: "text.badge.plus")
-                }
-            }
-            if let onRemove = onRemove {
-                Button(role: .destructive) {
-                    onRemove()
-                } label: {
-                    Label("Убрать", systemImage: "trash")
-                }
-            }
-            if library.isDownloaded(track.id) {
-                Button(role: .destructive) {
-                    library.removeDownload(track.id)
-                } label: {
-                    Label("Удалить загрузку", systemImage: "arrow.down.circle.fill")
-                }
-            } else {
-                Button {
-                    Task { _ = await library.download(track) }
-                } label: {
-                    Label("Скачать", systemImage: "arrow.down.circle")
-                }
-            }
-        }
+        .trackContextMenu(track)
     }
 }
 
@@ -226,9 +328,7 @@ struct PlayerProgressBar: View {
     @State private var draggingFraction: Double?
 
     private var fraction: CGFloat {
-        if let dragging = draggingFraction {
-            return CGFloat(max(0, min(1, dragging)))
-        }
+        if let dragging = draggingFraction { return CGFloat(max(0, min(1, dragging))) }
         guard duration > 0 else { return 0 }
         return CGFloat(max(0, min(1, current / duration)))
     }
@@ -236,29 +336,19 @@ struct PlayerProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let barHeight: CGFloat = 10
+            let barHeight: CGFloat = 8
             let filled = max(0, min(width, width * fraction))
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(theme.c.muted.opacity(0.25))
-                    .frame(height: barHeight)
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            gradient: Gradient(colors: [theme.c.greenLight, theme.c.green]),
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: filled, height: barHeight)
+                Capsule().fill(theme.c.muted.opacity(0.30)).frame(height: barHeight)
+                Capsule().fill(theme.accentGradient).frame(width: filled, height: barHeight)
                 Circle()
                     .fill(Color.white)
-                    .overlay(Circle().stroke(theme.c.green, lineWidth: 2))
-                    .frame(width: 18, height: 18)
-                    .shadow(color: Color.black.opacity(0.2), radius: 2, x: 0, y: 1)
-                    .offset(x: filled - 9)
+                    .overlay(Circle().stroke(theme.c.green.opacity(0.8), lineWidth: 1.5))
+                    .frame(width: 16, height: 16)
+                    .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
+                    .offset(x: filled - 8)
             }
-            .frame(width: width, height: 24)
+            .frame(width: width, height: 22)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -269,13 +359,11 @@ struct PlayerProgressBar: View {
                     .onEnded { value in
                         let position = Double(max(0, min(1, value.location.x / max(width, 1))))
                         draggingFraction = nil
-                        if duration > 0 {
-                            onSeek(position * duration)
-                        }
+                        if duration > 0 { onSeek(position * duration) }
                     }
             )
         }
-        .frame(height: 24)
+        .frame(height: 22)
     }
 }
 
@@ -326,15 +414,7 @@ struct LoadingCard: View {
     var text: String = "Загрузка…"
 
     var body: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-            Text(text)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(theme.c.muted)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(radius: 18)
+        SkeletonList(count: 3)
     }
 }
 

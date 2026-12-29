@@ -30,6 +30,12 @@ struct RouteView: View {
                 AllAlbumsView()
             case .allSingles:
                 AllSinglesView()
+            case .settings(let page):
+                SettingsPageView(page: page, path: $path)
+            case .packageInfo:
+                PackageInfoView()
+            case .updateDetails(let info):
+                UpdateDetailsView(info: info)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -428,21 +434,45 @@ struct FavoritesView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: PlayerManager
-    @State private var playlistTarget: Track?
 
     private var tracks: [Track] {
-        library.tracks.filter { session.favoriteIDs.contains($0.id) }
+        if !session.favoriteTracks.isEmpty { return session.favoriteTracks }
+        return library.tracks.filter { session.favoriteIDs.contains($0.id) }
     }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                HStack(spacing: 8) {
                     Text("Все избранные")
                         .font(.system(size: 22, weight: .heavy))
                         .foregroundColor(theme.c.ink)
                     Spacer()
                     if !tracks.isEmpty {
+                        Button {
+                            library.startBatchDownload(tracks)
+                        } label: {
+                            ZStack {
+                                Circle().stroke(theme.c.muted.opacity(0.3), lineWidth: 3)
+                                if library.batchActive && library.batchTotal > 0 {
+                                    Circle()
+                                        .trim(from: 0, to: CGFloat(Double(library.batchDone) / Double(max(library.batchTotal, 1))))
+                                        .stroke(theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                        .rotationEffect(.degrees(-90))
+                                    Image(systemName: "arrow.down")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(theme.c.ink)
+                                } else {
+                                    Image(systemName: "arrow.down.to.line")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(theme.c.ink)
+                                }
+                            }
+                            .frame(width: 36, height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(library.batchActive)
+
                         Button {
                             if let first = tracks.first { player.play(first, in: tracks) }
                         } label: {
@@ -468,10 +498,7 @@ struct FavoritesView: View {
                                 isPlaying: player.isPlaying && player.current?.id == track.id,
                                 isLiked: true,
                                 isDisliked: session.isDisliked(track.id),
-                                onTap: { player.play(track, in: tracks) },
-                                onLike: { Task { await session.toggleFavorite(track.id) } },
-                                onDislike: { Task { await session.toggleDislike(track.id) } },
-                                onAddToPlaylist: { playlistTarget = track }
+                                onTap: { player.play(track, in: tracks) }
                             )
                         }
                     }
@@ -479,12 +506,6 @@ struct FavoritesView: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 16)
-        }
-        .sheet(item: $playlistTarget) { track in
-            AddToPlaylistView(track: track)
-                .environmentObject(theme)
-                .environmentObject(session)
-                .environmentObject(library)
         }
     }
 }
@@ -498,7 +519,8 @@ struct DislikesView: View {
     @EnvironmentObject private var player: PlayerManager
 
     private var tracks: [Track] {
-        library.tracks.filter { session.dislikeIDs.contains($0.id) }
+        if !session.dislikeTracks.isEmpty { return session.dislikeTracks }
+        return library.tracks.filter { session.dislikeIDs.contains($0.id) }
     }
 
     var body: some View {
@@ -657,9 +679,7 @@ struct AccountMenuView: View {
                         menuButton("Log Out")
                     }
                     .buttonStyle(.plain)
-                    Button {
-                        path.append(.accountSettings)
-                    } label: {
+                    NavigationLink(value: Route.accountSettings) {
                         menuButton("Settings")
                     }
                     .buttonStyle(.plain)

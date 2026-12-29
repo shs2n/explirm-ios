@@ -1,14 +1,16 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Версия
 
 enum AppInfo {
-    static var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = (info?["CFBundleShortVersionString"] as? String) ?? "7.8"
-        let rev = (info?["CFBundleVersion"] as? String) ?? "3"
-        return "\(short)(R\(rev))"
+    static var shortVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "7.8"
     }
+    static var build: String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "4"
+    }
+    static var version: String { "\(shortVersion)(R\(build))" }
 }
 
 // MARK: - Темы оформления
@@ -29,6 +31,66 @@ enum AppTheme: String, CaseIterable, Identifiable {
     }
 }
 
+enum AspectColor: String, CaseIterable, Identifiable {
+    case spectrum
+    case blue
+    case green
+    case white
+    case black
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .spectrum: return "Спекция"
+        case .blue: return "Синий"
+        case .green: return "Зелёный"
+        case .white: return "Белый"
+        case .black: return "Чёрный"
+        }
+    }
+
+    func isAvailable(for theme: AppTheme) -> Bool {
+        switch self {
+        case .white: return theme != .light
+        case .black: return theme == .light
+        default: return true
+        }
+    }
+}
+
+enum MiniPlayerStyle: String, CaseIterable, Identifiable {
+    case fill
+    case strip
+    case none
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fill: return "Заполнение плашки"
+        case .strip: return "Полоска"
+        case .none: return "Не заполнять"
+        }
+    }
+}
+
+struct AppIconChoice: Identifiable {
+    let id: String
+    let title: String
+    let preview: String
+    let alternateName: String?
+
+    static let all: [AppIconChoice] = [
+        AppIconChoice(id: "primary", title: "ExplirM", preview: "IconPrimary", alternateName: nil),
+        AppIconChoice(id: "elexor", title: "Elexor", preview: "IconElexor", alternateName: "AppIcon-Elexor"),
+        AppIconChoice(id: "statask", title: "STATASK", preview: "IconStatask", alternateName: "AppIcon-STATASK"),
+        AppIconChoice(id: "muzarity", title: "Muzarity", preview: "IconMuzarity", alternateName: "AppIcon-Muzarity"),
+        AppIconChoice(id: "glocate", title: "Glocate", preview: "IconGlocate", alternateName: "AppIcon-Glocate"),
+        AppIconChoice(id: "anticenc", title: "Anti-cenc", preview: "IconAnticenc", alternateName: "AppIcon-Anticenc")
+    ]
+}
+
 struct Palette {
     let ink: Color
     let muted: Color
@@ -42,7 +104,6 @@ struct Palette {
     let cardTop: Color
     let cardBottom: Color
     let cardBorder: Color
-    let blueBorder: Color
     let coverBlue: Color
     let coverBlueDark: Color
     let inputBackground: Color
@@ -64,7 +125,6 @@ struct Palette {
                 cardTop: Color.white,
                 cardBottom: Color(red: 0.97, green: 0.98, blue: 0.99),
                 cardBorder: Color(red: 0.60, green: 0.63, blue: 0.66),
-                blueBorder: Color(red: 0.50, green: 0.82, blue: 0.95),
                 coverBlue: Color(red: 0.36, green: 0.56, blue: 0.90),
                 coverBlueDark: Color(red: 0.26, green: 0.44, blue: 0.77),
                 inputBackground: Color(red: 0.95, green: 0.97, blue: 0.99),
@@ -84,7 +144,6 @@ struct Palette {
                 cardTop: Color(red: 0.14, green: 0.17, blue: 0.20),
                 cardBottom: Color(red: 0.12, green: 0.15, blue: 0.18),
                 cardBorder: Color(red: 0.20, green: 0.26, blue: 0.31),
-                blueBorder: Color(red: 0.17, green: 0.37, blue: 0.48),
                 coverBlue: Color(red: 0.36, green: 0.56, blue: 0.90),
                 coverBlueDark: Color(red: 0.20, green: 0.35, blue: 0.64),
                 inputBackground: Color(red: 0.10, green: 0.13, blue: 0.16),
@@ -104,7 +163,6 @@ struct Palette {
                 cardTop: Color(red: 0.05, green: 0.05, blue: 0.05),
                 cardBottom: Color(red: 0.03, green: 0.03, blue: 0.03),
                 cardBorder: Color(red: 0.15, green: 0.15, blue: 0.15),
-                blueBorder: Color(red: 0.22, green: 0.22, blue: 0.22),
                 coverBlue: Color(red: 0.30, green: 0.42, blue: 0.66),
                 coverBlueDark: Color(red: 0.16, green: 0.24, blue: 0.42),
                 inputBackground: Color(red: 0.06, green: 0.06, blue: 0.06),
@@ -116,13 +174,25 @@ struct Palette {
 
 final class ThemeStore: ObservableObject {
     @Published var appearance: AppTheme {
-        didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "explirm_appearance") }
+        didSet {
+            UserDefaults.standard.set(appearance.rawValue, forKey: "explirm_appearance")
+            if !aspectColor.isAvailable(for: appearance) { aspectColor = .spectrum }
+        }
+    }
+    @Published var aspectColor: AspectColor {
+        didSet { UserDefaults.standard.set(aspectColor.rawValue, forKey: "st_aspect") }
     }
     @Published var animations: Bool {
         didSet { UserDefaults.standard.set(animations, forKey: "st_animation") }
     }
-    @Published var effects: Bool {
-        didSet { UserDefaults.standard.set(effects, forKey: "st_effects") }
+    @Published var fastLoad: Bool {
+        didSet { UserDefaults.standard.set(fastLoad, forKey: "st_fastload") }
+    }
+    @Published var crossfade: Bool {
+        didSet { UserDefaults.standard.set(crossfade, forKey: "st_crossfade") }
+    }
+    @Published var mediaword: Bool {
+        didSet { UserDefaults.standard.set(mediaword, forKey: "st_mediaword") }
     }
     @Published var playbackMono: Bool {
         didSet { UserDefaults.standard.set(playbackMono, forKey: "st_playback_mono") }
@@ -146,12 +216,61 @@ final class ThemeStore: ObservableObject {
         didSet { UserDefaults.standard.set(eqHigh, forKey: "st_eq_high") }
     }
 
+    // Более подробная настройка
+    @Published var notifyInApp: Bool {
+        didSet { UserDefaults.standard.set(notifyInApp, forKey: "st_notif_inapp") }
+    }
+    @Published var notifyBackground: Bool {
+        didSet { UserDefaults.standard.set(notifyBackground, forKey: "st_notif_bg") }
+    }
+    @Published var notifyNewTracks: Bool {
+        didSet { UserDefaults.standard.set(notifyNewTracks, forKey: "st_notif_tracks") }
+    }
+    @Published var notifyNewUpdates: Bool {
+        didSet { UserDefaults.standard.set(notifyNewUpdates, forKey: "st_notif_updates") }
+    }
+    @Published var notifyNewAlbums: Bool {
+        didSet { UserDefaults.standard.set(notifyNewAlbums, forKey: "st_notif_albums") }
+    }
+    @Published var showUpdateBanner: Bool {
+        didSet { UserDefaults.standard.set(showUpdateBanner, forKey: "st_show_update_banner") }
+    }
+    @Published var showContinueHint: Bool {
+        didSet { UserDefaults.standard.set(showContinueHint, forKey: "st_show_continue") }
+    }
+    @Published var miniPlayerStyle: MiniPlayerStyle {
+        didSet { UserDefaults.standard.set(miniPlayerStyle.rawValue, forKey: "st_miniplayer_style") }
+    }
+    @Published var appIcon: String {
+        didSet { UserDefaults.standard.set(appIcon, forKey: "st_app_icon") }
+    }
+    @Published var menuAddQueue: Bool {
+        didSet { UserDefaults.standard.set(menuAddQueue, forKey: "st_menu_add_queue") }
+    }
+    @Published var menuPlayAfter: Bool {
+        didSet { UserDefaults.standard.set(menuPlayAfter, forKey: "st_menu_play_after") }
+    }
+    @Published var menuShare: Bool {
+        didSet { UserDefaults.standard.set(menuShare, forKey: "st_menu_share") }
+    }
+    @Published var devShowID: Bool {
+        didSet { UserDefaults.standard.set(devShowID, forKey: "st_dev_show_id") }
+    }
+    @Published var devShowState: Bool {
+        didSet { UserDefaults.standard.set(devShowState, forKey: "st_dev_show_state") }
+    }
+    @Published var devLogActions: Bool {
+        didSet { UserDefaults.standard.set(devLogActions, forKey: "st_dev_log") }
+    }
+
     init() {
         let d = UserDefaults.standard
-        let raw = d.string(forKey: "explirm_appearance") ?? AppTheme.light.rawValue
-        appearance = AppTheme(rawValue: raw) ?? .light
+        appearance = AppTheme(rawValue: d.string(forKey: "explirm_appearance") ?? AppTheme.light.rawValue) ?? .light
+        aspectColor = AspectColor(rawValue: d.string(forKey: "st_aspect") ?? "spectrum") ?? .spectrum
         animations = d.object(forKey: "st_animation") == nil ? true : d.bool(forKey: "st_animation")
-        effects = d.object(forKey: "st_effects") == nil ? true : d.bool(forKey: "st_effects")
+        fastLoad = d.object(forKey: "st_fastload") == nil ? false : d.bool(forKey: "st_fastload")
+        crossfade = d.object(forKey: "st_crossfade") == nil ? false : d.bool(forKey: "st_crossfade")
+        mediaword = d.object(forKey: "st_mediaword") == nil ? false : d.bool(forKey: "st_mediaword")
         playbackMono = d.bool(forKey: "st_playback_mono")
         bass = d.double(forKey: "st_bass")
         eqLow = d.double(forKey: "st_eq_low")
@@ -159,10 +278,50 @@ final class ThemeStore: ObservableObject {
         eqMid = d.double(forKey: "st_eq_mid")
         eqMidHigh = d.double(forKey: "st_eq_midhigh")
         eqHigh = d.double(forKey: "st_eq_high")
+        notifyInApp = d.object(forKey: "st_notif_inapp") == nil ? false : d.bool(forKey: "st_notif_inapp")
+        notifyBackground = d.object(forKey: "st_notif_bg") == nil ? true : d.bool(forKey: "st_notif_bg")
+        notifyNewTracks = d.object(forKey: "st_notif_tracks") == nil ? true : d.bool(forKey: "st_notif_tracks")
+        notifyNewUpdates = d.object(forKey: "st_notif_updates") == nil ? true : d.bool(forKey: "st_notif_updates")
+        notifyNewAlbums = d.object(forKey: "st_notif_albums") == nil ? true : d.bool(forKey: "st_notif_albums")
+        showUpdateBanner = d.object(forKey: "st_show_update_banner") == nil ? false : d.bool(forKey: "st_show_update_banner")
+        showContinueHint = d.object(forKey: "st_show_continue") == nil ? true : d.bool(forKey: "st_show_continue")
+        miniPlayerStyle = MiniPlayerStyle(rawValue: d.string(forKey: "st_miniplayer_style") ?? "fill") ?? .fill
+        appIcon = d.string(forKey: "st_app_icon") ?? "primary"
+        menuAddQueue = d.object(forKey: "st_menu_add_queue") == nil ? true : d.bool(forKey: "st_menu_add_queue")
+        menuPlayAfter = d.object(forKey: "st_menu_play_after") == nil ? true : d.bool(forKey: "st_menu_play_after")
+        menuShare = d.object(forKey: "st_menu_share") == nil ? false : d.bool(forKey: "st_menu_share")
+        devShowID = d.bool(forKey: "st_dev_show_id")
+        devShowState = d.bool(forKey: "st_dev_show_state")
+        devLogActions = d.bool(forKey: "st_dev_log")
     }
 
     var c: Palette { Palette.make(appearance) }
     var colorScheme: ColorScheme { appearance == .light ? .light : .dark }
+
+    var accent: Color {
+        switch aspectColor {
+        case .spectrum: return c.green
+        case .blue: return c.blue
+        case .green: return c.green
+        case .white: return .white
+        case .black: return .black
+        }
+    }
+
+    var accentGradient: LinearGradient {
+        switch aspectColor {
+        case .spectrum:
+            return LinearGradient(colors: [c.blue, .white, c.green], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .blue:
+            return LinearGradient(colors: [c.blue, c.link], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .green:
+            return LinearGradient(colors: [c.greenLight, c.green], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .white:
+            return LinearGradient(colors: [.white, .white.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+        case .black:
+            return LinearGradient(colors: [.black, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+        }
+    }
 
     var bassText: String {
         (bass > 0 ? "+" : "") + "\(Int(bass)) дБ"
@@ -178,17 +337,59 @@ final class ThemeStore: ObservableObject {
 
     func resetToDefaults() {
         appearance = .light
+        aspectColor = .spectrum
         animations = true
-        effects = true
+        fastLoad = false
+        crossfade = false
+        mediaword = false
         playbackMono = false
         bass = 0
         resetEqualizer()
+        notifyInApp = false
+        notifyBackground = true
+        notifyNewTracks = true
+        notifyNewUpdates = true
+        notifyNewAlbums = true
+        showUpdateBanner = false
+        showContinueHint = true
+        miniPlayerStyle = .fill
+        appIcon = "primary"
+        menuAddQueue = true
+        menuPlayAfter = true
+        menuShare = false
+        devShowID = false
+        devShowState = false
+        devLogActions = false
+    }
+}
+
+// MARK: - Логи действий
+
+final class ActionLogStore: ObservableObject {
+    static let shared = ActionLogStore()
+    @Published var lines: [String] = []
+
+    func append(_ text: String) {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        lines.insert("[\(f.string(from: Date()))] \(text)", at: 0)
+        if lines.count > 400 { lines.removeLast(lines.count - 400) }
+    }
+
+    func clear() { lines = [] }
+}
+
+enum ActionLog {
+    static func log(_ text: String) {
+        guard UserDefaults.standard.bool(forKey: "st_dev_log") else { return }
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        ActionLogStore.shared.append("[\(f.string(from: Date()))] \(text)")
     }
 }
 
 // MARK: - Liquid Glass
 
-/// Группирует стеклянные элементы, чтобы iOS 26 рисовал настоящий Liquid Glass (стекло не может семплировать стекло).
 struct GlassGroup<Content: View>: View {
     let spacing: CGFloat?
     let content: Content
@@ -214,14 +415,8 @@ extension View {
             self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
         } else {
             self
-                .background(
-                    .ultraThinMaterial,
-                    in: RoundedRectangle(cornerRadius: radius, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                )
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 1))
         }
     }
 
@@ -235,14 +430,8 @@ extension View {
             }
         } else {
             self
-                .background(
-                    .ultraThinMaterial,
-                    in: RoundedRectangle(cornerRadius: radius, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                )
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 1))
                 .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 4)
         }
     }
@@ -255,22 +444,10 @@ struct AppBackground: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                gradient: Gradient(colors: [theme.c.bgTop, theme.c.bgBottom]),
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            LinearGradient(gradient: Gradient(colors: [theme.c.bgTop, theme.c.bgBottom]), startPoint: .top, endPoint: .bottom)
             if theme.appearance != .oled {
-                Circle()
-                    .fill(theme.c.green.opacity(theme.c.isDark ? 0.16 : 0.10))
-                    .frame(width: 320, height: 320)
-                    .blur(radius: 90)
-                    .offset(x: -150, y: -260)
-                Circle()
-                    .fill(theme.c.blue.opacity(theme.c.isDark ? 0.16 : 0.12))
-                    .frame(width: 300, height: 300)
-                    .blur(radius: 90)
-                    .offset(x: 160, y: 280)
+                Circle().fill(theme.c.green.opacity(theme.c.isDark ? 0.16 : 0.10)).frame(width: 320, height: 320).blur(radius: 90).offset(x: -150, y: -260)
+                Circle().fill(theme.c.blue.opacity(theme.c.isDark ? 0.16 : 0.12)).frame(width: 300, height: 300).blur(radius: 90).offset(x: 160, y: 280)
             }
         }
         .ignoresSafeArea()

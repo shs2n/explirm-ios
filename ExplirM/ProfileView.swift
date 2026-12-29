@@ -11,7 +11,8 @@ struct ProfileView: View {
     @State private var playlistTarget: Track?
 
     private var favoriteTracks: [Track] {
-        library.tracks.filter { session.favoriteIDs.contains($0.id) }
+        if !session.favoriteTracks.isEmpty { return session.favoriteTracks }
+        return library.tracks.filter { session.favoriteIDs.contains($0.id) }
     }
 
     private var historyTracks: [Track] {
@@ -276,5 +277,6 @@ struct MeTrackCard: View {
             .glassCard(radius: 16)
         }
         .buttonStyle(.plain)
+        .trackContextMenu(track)
     }
 }

@@ -285,11 +285,69 @@ final class APIClient {
 
     static func coverURL(_ cover: String?) -> URL? {
         guard let raw = cover?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
-        if raw.lowercased().hasSuffix("/app/metadata/cover.png") { return nil }
         if raw.lowercased().hasPrefix("http") { return URL(string: raw) }
         if raw.hasPrefix("/") { return URL(string: baseURL + raw) }
         return URL(string: baseURL + "/app/" + raw)
     }
+
+    static func lyricsURL(for id: String) -> URL? {
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return URL(string: baseURL + "/app/text/" + enc + ".txt")
+    }
+
+    static func swiftedDataURL(release: String) -> URL? {
+        let enc = release.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? release
+        return URL(string: baseURL + "/app/ExplirM-library/swifted" + enc + ".data")
+    }
+
+    func checkClientUpdate() async -> UpdateCheck {
+        let encoded = AppInfo.version.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        guard let url = URL(string: APIClient.baseURL + "/api/emu.php?action=check&platform=swift&version=\(encoded)") else {
+            return UpdateCheck(hasUpdate: false, current: AppInfo.version, info: nil)
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return UpdateCheck(hasUpdate: false, current: AppInfo.version, info: nil)
+            }
+            let has = obj["has_update"] as? Bool ?? false
+            let current = obj["current"] as? String ?? AppInfo.version
+            guard let upd = obj["update"] as? [String: Any] else {
+                return UpdateCheck(hasUpdate: false, current: current, info: nil)
+            }
+            let release = (upd["release"] as? String) ?? (upd["version"] as? String) ?? ""
+            var ver = release
+            var pkg = ""
+            if let p = release.firstIndex(of: "("), release.hasSuffix(")") {
+                ver = String(release[..<p])
+                pkg = String(release[release.index(after: p)..<release.index(before: release.endIndex)])
+            }
+            let transfer = (upd["vector_ios_comparation"] as? String) ?? ""
+            let ipa = (upd["ipa_link"] as? String) ?? ""
+            let tf = (upd["testflight"] as? String) ?? ""
+            let changelog = (upd["changelog"] as? String) ?? ""
+            let info = UpdateInfo(version: ver, package: pkg, transfer: transfer, release: release, ipaURL: ipa, testflight: tf, changelog: changelog)
+            return UpdateCheck(hasUpdate: has && !release.isEmpty, current: current, info: info)
+        } catch {
+            return UpdateCheck(hasUpdate: false, current: AppInfo.version, info: nil)
+        }
+    }
+}
+
+struct UpdateInfo: Hashable {
+    let version: String
+    let package: String
+    let transfer: String
+    let release: String
+    let ipaURL: String
+    let testflight: String
+    let changelog: String
+}
+
+struct UpdateCheck {
+    let hasUpdate: Bool
+    let current: String
+    let info: UpdateInfo?
 }
 
 // MARK: - Ответы API
