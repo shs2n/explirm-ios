@@ -100,15 +100,17 @@ private func explirTapPrepare(_ tap: MTAudioProcessingTap, _ maxFrames: CMItemCo
 
 private func explirTapUnprepare(_ tap: MTAudioProcessingTap) {}
 
-private func explirTapProcess(_ tap: MTAudioProcessingTap, _ numberFrames: UnsafeMutablePointer<CMItemCount>, _ bufferList: UnsafeMutablePointer<AudioBufferList>, _ flags: UnsafeMutablePointer<MTAudioProcessingTapFlags>, _ timeRangeOut: UnsafeMutablePointer<CMTimeRange>, _ numberFramesOut: UnsafeMutablePointer<CMItemCount>) {
-    let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames.pointee, bufferList, flags, timeRangeOut, numberFramesOut)
+private func explirTapProcess(_ tap: MTAudioProcessingTap, _ numberFrames: CMItemCount, _ flags: MTAudioProcessingTapFlags, _ bufferList: UnsafeMutablePointer<AudioBufferList>, _ numberFramesOut: UnsafeMutablePointer<CMItemCount>, _ flagsOut: UnsafeMutablePointer<MTAudioProcessingTapFlags>) {
+    var srcFlags = MTAudioProcessingTapFlags()
+    var outFrames = CMItemCount(0)
+    let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames, bufferList, &srcFlags, nil, &outFrames)
     if status != noErr { return }
     let storage = MTAudioProcessingTapGetStorage(tap)
     let state = Unmanaged<FXTapState>.fromOpaque(storage).takeUnretainedValue()
     let fx = AudioFX.shared
     state.updateCoeffs(fx.bandGains)
     let abl = UnsafeMutableAudioBufferListPointer(bufferList)
-    let frames = Int(numberFramesOut.pointee)
+    let frames = Int(outFrames)
     let wrap = min(abl.count, 2)
     if wrap == 0 { return }
     if fx.mono && wrap >= 2, let p0 = abl[0].mData?.assumingMemoryBound(to: Float.self), let p1 = abl[1].mData?.assumingMemoryBound(to: Float.self) {
@@ -123,6 +125,7 @@ private func explirTapProcess(_ tap: MTAudioProcessingTap, _ numberFrames: Unsaf
             state.processBuffer(p, frames: frames, channel: c)
         }
     }
+    flagsOut.pointee = srcFlags
 }
 
 // MARK: - Менеджер плеера
