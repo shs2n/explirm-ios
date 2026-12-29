@@ -301,7 +301,7 @@ final class PlayerManager: ObservableObject {
                 self.player.replaceCurrentItem(with: item)
                 if startAt > 0 {
                     let t = CMTime(seconds: startAt, preferredTimescale: 600)
-                    self.player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
+                    _ = await self.player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
                 }
                 self.configureAudioSession()
                 self.player.play()
