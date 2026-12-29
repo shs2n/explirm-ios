@@ -187,6 +187,23 @@ final class SessionStore: ObservableObject {
         }
     }
 
+    func registerOnly(login loginValue: String, email: String, password: String, firstName: String, lastName: String) async -> Bool {
+        let l = loginValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fn = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ln = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            _ = try await APIClient.shared.register(login: l, email: e, password: password, firstName: fn, lastName: ln)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
     private func afterLogin() async {
         // Переносим локальные избранные на сервер
         if !localFavorites.isEmpty {
@@ -217,6 +234,10 @@ final class SessionStore: ObservableObject {
             saveLocalHistory()
         }
         await refreshServerData()
+        if let profile = try? await APIClient.shared.accountProfile() {
+            user = profile
+            saveUser()
+        }
         showToast("Вы вошли как \(user?.name ?? "")")
     }
 
@@ -420,6 +441,27 @@ final class SessionStore: ObservableObject {
             localPlaylists = playlists
             saveLocalPlaylists()
         }
+    }
+
+    // MARK: - Полный сброс
+
+    func resetAll() async {
+        token = nil
+        user = nil
+        APIClient.shared.token = nil
+        localFavorites = []
+        localDislikes = []
+        localPlaylists = []
+        localHistoryIDs = []
+        favoriteIDs = []
+        dislikeIDs = []
+        playlists = []
+        historyIDs = []
+        let d = UserDefaults.standard
+        for key in d.dictionaryRepresentation().keys where key.hasPrefix("explirm_") || key.hasPrefix("st_") {
+            d.removeObject(forKey: key)
+        }
+        showToast("Данные клиента сброшены")
     }
 
     // MARK: - Сброс локальных данных

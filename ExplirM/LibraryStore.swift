@@ -1,14 +1,66 @@
 import Foundation
+import Combine
+
+// MARK: - Скачанные треки
+
+struct DownloadedTrack: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let artist: String
+    let taq: String?
+    let duration: Double
+    let cover: String?
+    let fileName: String
+    let size: Int64
+}
+
+enum DownloadStorage {
+    static func directory() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("ExplirMDownloads", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    static func fileURL(id: String) -> URL {
+        directory().appendingPathComponent(id + ".mp3")
+    }
+
+    static func existingURL(id: String) -> URL? {
+        let f = fileURL(id: id)
+        return FileManager.default.fileExists(atPath: f.path) ? f : nil
+    }
+
+    static func fileSize(id: String) -> Int64 {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL(id: id).path)
+        return (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+}
+
+extension Notification.Name {
+    static let explorirDownloadsChanged = Notification.Name("explirm_downloads_changed")
+}
 
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published var tracks: [Track] = []
     @Published var albums: [Album] = []
     @Published var artists: [Artist] = []
+    @Published var downloads: [DownloadedTrack] = []
     @Published var isLoading = false
     @Published var errorText: String?
 
     private var loaded = false
+    private let downloadsKey = "explirm_downloads"
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: downloadsKey),
+           let list = try? JSONDecoder().decode([DownloadedTrack].self, from: data) {
+            downloads = list
+        }
+    }
 
     var singles: [Track] {
         tracks.filter { $0.albumName == "Single" }
@@ -84,5 +136,97 @@ final class LibraryStore: ObservableObject {
         }
         let ar = artists.filter { $0.name.lowercased().contains(q) }
         return (tr, al, ar)
+    }
+
+    // MARK: Скачанные треки
+
+    private func saveDownloads() {
+        if let data = try? JSONEncoder().encode(downloads) {
+            UserDefaults.standard.set(data, forKey: downloadsKey)
+        }
+    }
+
+    func isDownloaded(_ id: String) -> Bool {
+        downloads.contains { $0.id == id }
+    }
+
+    @discardableResult
+    func download(_ track: Track) async -> Bool {
+        if isDownloaded(track.id), DownloadStorage.existingURL(id: track.id) != nil { return true }
+        guard let url = APIClient.streamURL(for: track) else { return false }
+        do {
+            let (tmp, resp) = try await URLSession.shared.download(from: url)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return false }
+            let dst = DownloadStorage.fileURL(id: track.id)
+            try? FileManager.default.removeItem(at: dst)
+            try FileManager.default.moveItem(at: tmp, to: dst)
+            let size = DownloadStorage.fileSize(id: track.id)
+            let item = DownloadedTrack(
+                id: track.id,
+                title: track.title,
+                artist: track.artist,
+                taq: track.taq,
+                duration: track.durationValue,
+                cover: track.cover,
+                fileName: track.id + ".mp3",
+                size: size
+            )
+            downloads.removeAll { $0.id == track.id }
+            downloads.insert(item, at: 0)
+            saveDownloads()
+            NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func removeDownload(_ id: String) {
+        let f = DownloadStorage.fileURL(id: id)
+        try? FileManager.default.removeItem(at: f)
+        downloads.removeAll { $0.id == id }
+        saveDownloads()
+        NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
+    }
+
+    func removeAllDownloads() {
+        let dir = DownloadStorage.directory()
+        if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            for f in files {
+                try? FileManager.default.removeItem(at: f)
+            }
+        }
+        downloads = []
+        saveDownloads()
+        NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
+    }
+
+    var downloadsBytes: Int64 {
+        downloads.reduce(Int64(0)) { $0 + $1.size }
+    }
+
+    func memoryStats() -> (music: Int64, interface: Int64, files: Int) {
+        var iface: Int64 = Int64(URLCache.shared.currentDiskUsage)
+        var files = 0
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        if let caches = caches,
+           let enumerator = FileManager.default.enumerator(at: caches, includingPropertiesForKeys: [.fileSizeKey]) {
+            for case let file as URL in enumerator {
+                if let values = try? file.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize {
+                    iface += Int64(size)
+                    files += 1
+                }
+            }
+        }
+        return (downloadsBytes, iface, files)
+    }
+
+    func resetLibrary() {
+        removeAllDownloads()
+        URLCache.shared.removeAllCachedResponses()
+        tracks = []
+        albums = []
+        artists = []
+        loaded = false
     }
 }

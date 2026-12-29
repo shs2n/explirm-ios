@@ -34,6 +34,9 @@ enum Route: Hashable {
     case favorites
     case dislikes
     case account
+    case accountMenu
+    case accountSettings
+    case auth(Bool)
     case allAlbums
     case allSingles
 }
@@ -59,14 +62,16 @@ struct RootView: View {
                     onBack: {
                         if !path.isEmpty { path.removeLast() }
                     },
-                    onSettings: { showSettings = true }
+                    onSettings: {
+                        withAnimation(.easeInOut(duration: 0.18)) { showSettings = true }
+                    }
                 )
 
                 NavigationStack(path: $path) {
                     tabContent
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .navigationDestination(for: Route.self) { route in
-                            RouteView(route: route)
+                            RouteView(route: route, path: $path)
                         }
                         .toolbar(.hidden, for: .navigationBar)
                 }
@@ -91,9 +96,22 @@ struct RootView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
                         .glassPill(radius: 22)
-                        .padding(.top, 10)
+                        .padding(.top, 64)
                         .transition(.opacity)
+                        .zIndex(30)
                 }
+            }
+
+            if showSettings {
+                SettingsOverlay(onClose: {
+                    withAnimation(.easeInOut(duration: 0.18)) { showSettings = false }
+                })
+                .environmentObject(theme)
+                .environmentObject(session)
+                .environmentObject(library)
+                .environmentObject(player)
+                .transition(.opacity)
+                .zIndex(20)
             }
         }
         .task { @MainActor in
@@ -102,7 +120,11 @@ struct RootView: View {
                 await library.load()
                 await session.bootstrap()
                 player.restoreLastPlayed(from: library.tracks)
+                player.applyBass(theme.bass)
             }
+        }
+        .onChange(of: theme.bass) { value in
+            player.applyBass(value)
         }
         .onChange(of: player.isPlaying) { playing in
             if playing, let track = player.current {
@@ -116,13 +138,6 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $showFullPlayer) {
             FullPlayerView()
-                .environmentObject(theme)
-                .environmentObject(session)
-                .environmentObject(library)
-                .environmentObject(player)
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
                 .environmentObject(theme)
                 .environmentObject(session)
                 .environmentObject(library)
@@ -154,50 +169,42 @@ struct TopBar: View {
     let onSettings: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            if canGoBack {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .bold))
+        GlassGroup(spacing: 12) {
+            HStack(spacing: 10) {
+                if canGoBack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(theme.c.ink)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassPill(radius: 24, interactive: true)
+                }
+
+                HStack(spacing: 8) {
+                    Text("EM")
+                        .font(.system(size: 22, weight: .heavy))
+                        .italic()
                         .foregroundColor(theme.c.ink)
-                        .frame(width: 48, height: 48)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 54)
+                .frame(maxWidth: .infinity)
+                .glassPill(radius: 27)
+
+                Button(action: onSettings) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundColor(theme.c.green)
+                        .frame(width: 54, height: 54)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .glassPill(radius: 24)
+                .glassPill(radius: 27, interactive: true)
             }
-
-            HStack(spacing: 10) {
-                Text("EM")
-                    .font(.system(size: 21, weight: .heavy))
-                    .italic()
-                    .foregroundColor(theme.c.ink)
-                Text("7.77.41")
-                    .font(.system(size: 13, weight: .heavy))
-                    .italic()
-                    .foregroundColor(theme.c.ink)
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
-                    .background(
-                        Capsule()
-                            .fill(theme.c.cardTop)
-                            .overlay(Capsule().stroke(theme.c.line, lineWidth: 1))
-                    )
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 54)
-            .glassPill(radius: 27)
-
-            Button(action: onSettings) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundColor(theme.c.green)
-                    .frame(width: 54, height: 54)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .glassPill(radius: 27)
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -213,42 +220,43 @@ struct TabBarView: View {
     let onSelect: (AppTab) -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(AppTab.allCases) { item in
-                Button {
-                    onSelect(item)
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: item.icon)
-                            .font(.system(size: 20, weight: tab == item ? .semibold : .regular))
-                            .foregroundColor(theme.c.green)
-                        Text(item.title)
-                            .font(.system(size: 11, weight: tab == item ? .bold : .medium))
-                            .foregroundColor(theme.c.ink)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(
-                        Group {
-                            if tab == item {
-                                RoundedRectangle(cornerRadius: 30, style: .continuous)
-                                    .fill(theme.c.cardTop.opacity(0.78))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 30, style: .continuous)
-                                            .stroke(theme.c.line, lineWidth: 1)
-                                    )
-                                    .shadow(color: Color.black.opacity(0.08), radius: 5, x: 0, y: 2)
-                            }
+        GlassGroup(spacing: 4) {
+            HStack(spacing: 2) {
+                ForEach(AppTab.allCases) { item in
+                    Button {
+                        onSelect(item)
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: item.icon)
+                                .font(.system(size: 20, weight: tab == item ? .semibold : .regular))
+                                .foregroundColor(theme.c.green)
+                            Text(item.title)
+                                .font(.system(size: 11, weight: tab == item ? .bold : .medium))
+                                .foregroundColor(theme.c.ink)
+                                .lineLimit(1)
                         }
-                    )
-                    .contentShape(Rectangle())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            Group {
+                                if tab == item {
+                                    Capsule(style: .continuous)
+                                        .fill(theme.c.green.opacity(0.16))
+                                        .overlay(
+                                            Capsule(style: .continuous)
+                                                .stroke(theme.c.green.opacity(0.35), lineWidth: 1)
+                                        )
+                                }
+                            }
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .padding(6)
+            .glassPill(radius: 36)
         }
-        .padding(6)
-        .glassPill(radius: 36)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
     }

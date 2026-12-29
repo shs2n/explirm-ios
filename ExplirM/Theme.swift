@@ -1,5 +1,16 @@
 import SwiftUI
 
+// MARK: - Версия
+
+enum AppInfo {
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = (info?["CFBundleShortVersionString"] as? String) ?? "7.8"
+        let rev = (info?["CFBundleVersion"] as? String) ?? "3"
+        return "\(short)(R\(rev))"
+    }
+}
+
 // MARK: - Темы оформления
 
 enum AppTheme: String, CaseIterable, Identifiable {
@@ -11,8 +22,8 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .light: return "Светлая"
-        case .dark: return "Тёмная"
+        case .light: return "EM7 (Light)"
+        case .dark: return "EM7 (Dark)"
         case .oled: return "EM7 (OLED)"
         }
     }
@@ -107,86 +118,161 @@ final class ThemeStore: ObservableObject {
     @Published var appearance: AppTheme {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: "explirm_appearance") }
     }
+    @Published var animations: Bool {
+        didSet { UserDefaults.standard.set(animations, forKey: "st_animation") }
+    }
+    @Published var effects: Bool {
+        didSet { UserDefaults.standard.set(effects, forKey: "st_effects") }
+    }
+    @Published var playbackMono: Bool {
+        didSet { UserDefaults.standard.set(playbackMono, forKey: "st_playback_mono") }
+    }
+    @Published var bass: Double {
+        didSet { UserDefaults.standard.set(bass, forKey: "st_bass") }
+    }
+    @Published var eqLow: Double {
+        didSet { UserDefaults.standard.set(eqLow, forKey: "st_eq_low") }
+    }
+    @Published var eqMidLow: Double {
+        didSet { UserDefaults.standard.set(eqMidLow, forKey: "st_eq_midlow") }
+    }
+    @Published var eqMid: Double {
+        didSet { UserDefaults.standard.set(eqMid, forKey: "st_eq_mid") }
+    }
+    @Published var eqMidHigh: Double {
+        didSet { UserDefaults.standard.set(eqMidHigh, forKey: "st_eq_midhigh") }
+    }
+    @Published var eqHigh: Double {
+        didSet { UserDefaults.standard.set(eqHigh, forKey: "st_eq_high") }
+    }
 
     init() {
-        let raw = UserDefaults.standard.string(forKey: "explirm_appearance") ?? AppTheme.light.rawValue
+        let d = UserDefaults.standard
+        let raw = d.string(forKey: "explirm_appearance") ?? AppTheme.light.rawValue
         appearance = AppTheme(rawValue: raw) ?? .light
+        animations = d.object(forKey: "st_animation") == nil ? true : d.bool(forKey: "st_animation")
+        effects = d.object(forKey: "st_effects") == nil ? true : d.bool(forKey: "st_effects")
+        playbackMono = d.bool(forKey: "st_playback_mono")
+        bass = d.double(forKey: "st_bass")
+        eqLow = d.double(forKey: "st_eq_low")
+        eqMidLow = d.double(forKey: "st_eq_midlow")
+        eqMid = d.double(forKey: "st_eq_mid")
+        eqMidHigh = d.double(forKey: "st_eq_midhigh")
+        eqHigh = d.double(forKey: "st_eq_high")
     }
 
     var c: Palette { Palette.make(appearance) }
     var colorScheme: ColorScheme { appearance == .light ? .light : .dark }
+
+    var bassText: String {
+        (bass > 0 ? "+" : "") + "\(Int(bass)) дБ"
+    }
+
+    func resetEqualizer() {
+        eqLow = 0
+        eqMidLow = 0
+        eqMid = 0
+        eqMidHigh = 0
+        eqHigh = 0
+    }
+
+    func resetToDefaults() {
+        appearance = .light
+        animations = true
+        effects = true
+        playbackMono = false
+        bass = 0
+        resetEqualizer()
+    }
 }
 
-// MARK: - Фон и стекло
+// MARK: - Liquid Glass
+
+/// Группирует стеклянные элементы, чтобы iOS 26 рисовал настоящий Liquid Glass (стекло не может семплировать стекло).
+struct GlassGroup<Content: View>: View {
+    let spacing: CGFloat?
+    let content: Content
+
+    init(spacing: CGFloat? = nil, @ViewBuilder content: () -> Content) {
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func glassCard(radius: CGFloat = 18) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else {
+            self
+                .background(
+                    .ultraThinMaterial,
+                    in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                )
+        }
+    }
+
+    @ViewBuilder
+    func glassPill(radius: CGFloat = 27, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            if interactive {
+                self.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            } else {
+                self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            }
+        } else {
+            self
+                .background(
+                    .ultraThinMaterial,
+                    in: RoundedRectangle(cornerRadius: radius, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 4)
+        }
+    }
+}
+
+// MARK: - Фон
 
 struct AppBackground: View {
     @EnvironmentObject private var theme: ThemeStore
 
     var body: some View {
-        LinearGradient(
-            gradient: Gradient(colors: [theme.c.bgTop, theme.c.bgBottom]),
-            startPoint: .top,
-            endPoint: .bottom
-        )
+        ZStack {
+            LinearGradient(
+                gradient: Gradient(colors: [theme.c.bgTop, theme.c.bgBottom]),
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            if theme.appearance != .oled {
+                Circle()
+                    .fill(theme.c.green.opacity(theme.c.isDark ? 0.16 : 0.10))
+                    .frame(width: 320, height: 320)
+                    .blur(radius: 90)
+                    .offset(x: -150, y: -260)
+                Circle()
+                    .fill(theme.c.blue.opacity(theme.c.isDark ? 0.16 : 0.12))
+                    .frame(width: 300, height: 300)
+                    .blur(radius: 90)
+                    .offset(x: 160, y: 280)
+            }
+        }
         .ignoresSafeArea()
-    }
-}
-
-struct GlassCardModifier: ViewModifier {
-    var radius: CGFloat = 18
-    @EnvironmentObject private var theme: ThemeStore
-
-    func body(content: Content) -> some View {
-        let c = theme.c
-        content
-            .background(
-                LinearGradient(gradient: Gradient(colors: [c.cardTop, c.cardBottom]), startPoint: .top, endPoint: .bottom)
-                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(c.cardBorder.opacity(0.8), lineWidth: 1.2)
-            )
-            .shadow(color: Color.black.opacity(c.isDark ? 0.35 : 0.08), radius: 8, x: 0, y: 4)
-    }
-}
-
-struct GlassPillModifier: ViewModifier {
-    var radius: CGFloat = 27
-    @EnvironmentObject private var theme: ThemeStore
-
-    func body(content: Content) -> some View {
-        let c = theme.c
-        content
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                gradient: Gradient(colors: [c.cardTop.opacity(0.86), c.cardBottom.opacity(0.70)]),
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(c.line, lineWidth: 1.1)
-            )
-            .shadow(color: Color.black.opacity(c.isDark ? 0.4 : 0.10), radius: 10, x: 0, y: 5)
-    }
-}
-
-extension View {
-    func glassCard(radius: CGFloat = 18) -> some View {
-        modifier(GlassCardModifier(radius: radius))
-    }
-
-    func glassPill(radius: CGFloat = 27) -> some View {
-        modifier(GlassPillModifier(radius: radius))
     }
 }

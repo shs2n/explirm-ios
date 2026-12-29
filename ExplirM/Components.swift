@@ -116,6 +116,7 @@ struct StarButton: View {
 
 struct TrackRowView: View {
     @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var library: LibraryStore
     let track: Track
     var isCurrent: Bool = false
     var isPlaying: Bool = false
@@ -195,6 +196,19 @@ struct TrackRowView: View {
                     onRemove()
                 } label: {
                     Label("Убрать", systemImage: "trash")
+                }
+            }
+            if library.isDownloaded(track.id) {
+                Button(role: .destructive) {
+                    library.removeDownload(track.id)
+                } label: {
+                    Label("Удалить загрузку", systemImage: "arrow.down.circle.fill")
+                }
+            } else {
+                Button {
+                    Task { _ = await library.download(track) }
+                } label: {
+                    Label("Скачать", systemImage: "arrow.down.circle")
                 }
             }
         }

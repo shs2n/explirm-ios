@@ -5,6 +5,7 @@ import UIKit
 
 struct RouteView: View {
     let route: Route
+    @Binding var path: [Route]
 
     var body: some View {
         Group {
@@ -19,8 +20,12 @@ struct RouteView: View {
                 FavoritesView()
             case .dislikes:
                 DislikesView()
-            case .account:
-                AccountView()
+            case .account, .accountSettings:
+                AccountSettingsView(path: $path)
+            case .accountMenu:
+                AccountMenuView(path: $path)
+            case .auth(let register):
+                AuthView(register: register, path: $path)
             case .allAlbums:
                 AllAlbumsView()
             case .allSingles:
@@ -433,7 +438,7 @@ struct FavoritesView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Избранное · \(tracks.count)")
+                    Text("Все избранные")
                         .font(.system(size: 22, weight: .heavy))
                         .foregroundColor(theme.c.ink)
                     Spacer()
@@ -453,7 +458,7 @@ struct FavoritesView: View {
                 .padding(.top, 8)
 
                 if tracks.isEmpty {
-                    EmptyCard(text: "Пока нет любимых треков. Отмечайте звёздочкой — они появятся здесь.")
+                    EmptyCard(text: "Пока нет избранных треков")
                 } else {
                     LazyVStack(spacing: 8) {
                         ForEach(tracks) { track in
@@ -499,13 +504,13 @@ struct DislikesView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Дизлайки · \(tracks.count)")
+                Text("Все дизлайки")
                     .font(.system(size: 22, weight: .heavy))
                     .foregroundColor(theme.c.ink)
                     .padding(.top, 8)
 
                 if tracks.isEmpty {
-                    EmptyCard(text: "Дизлайков пока нет. Отмечайте треки кнопкой «Не нравится».")
+                    EmptyCard(text: "Дизлайков пока нет")
                 } else {
                     LazyVStack(spacing: 8) {
                         ForEach(tracks) { track in
@@ -608,120 +613,312 @@ struct AllSinglesView: View {
     }
 }
 
-// MARK: - Управление аккаунтом
+// MARK: - Server host
 
-struct AccountView: View {
+struct ServerHostHeader: View {
+    @EnvironmentObject private var theme: ThemeStore
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(theme.c.green.opacity(0.14))
+                    .frame(width: 72, height: 72)
+                Image(systemName: "server.rack")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundColor(theme.c.green)
+            }
+            Text("Server host")
+                .font(.system(size: 20, weight: .heavy))
+                .foregroundColor(theme.c.ink)
+        }
+    }
+}
+
+// MARK: - Меню аккаунта
+
+struct AccountMenuView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var session: SessionStore
-    @EnvironmentObject private var library: LibraryStore
+    @Binding var path: [Route]
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 16) {
+                ServerHostHeader()
+                    .padding(.top, 20)
+                VStack(spacing: 10) {
+                    Button {
+                        Task {
+                            await session.logout()
+                            path.removeAll()
+                        }
+                    } label: {
+                        menuButton("Log Out")
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        path.append(.accountSettings)
+                    } label: {
+                        menuButton("Settings")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .glassCard(radius: 22)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private func menuButton(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 16, weight: .heavy))
+            .foregroundColor(theme.c.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .glassPill(radius: 24, interactive: true)
+    }
+}
+
+// MARK: - Настройки аккаунта
+
+struct AccountSettingsView: View {
+    @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var session: SessionStore
+    @Binding var path: [Route]
 
     @State private var email = ""
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var currentPassword = ""
     @State private var newPassword = ""
+    @State private var confirmPassword = ""
+    @State private var profileMessage = ""
+    @State private var profileOk = false
+    @State private var passMessage = ""
+    @State private var passOk = false
     @State private var initialized = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Аккаунт")
-                    .font(.system(size: 24, weight: .heavy))
-                    .foregroundColor(theme.c.ink)
-                    .padding(.top, 8)
+            VStack(spacing: 16) {
+                ServerHostHeader()
+                    .padding(.top, 16)
 
-                if let user = session.user {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Профиль")
-                            .font(.system(size: 16, weight: .heavy))
-                            .foregroundColor(theme.c.ink)
-                        Text("@\(user.login) · ID \(user.id)")
+                VStack(spacing: 10) {
+                    LabeledField(placeholder: "Email", text: $email, keyboard: .emailAddress)
+                    LabeledField(placeholder: "Name", text: $firstName)
+                    LabeledField(placeholder: "Subname", text: $lastName)
+                    if !profileMessage.isEmpty {
+                        Text(profileMessage)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(theme.c.muted)
-                        LabeledField(placeholder: "Имя", text: $firstName)
-                        LabeledField(placeholder: "Фамилия", text: $lastName)
-                        LabeledField(placeholder: "Email", text: $email, keyboard: .emailAddress)
-                        Button {
-                            Task {
-                                _ = await session.updateProfile(email: email, firstName: firstName, lastName: lastName)
-                            }
-                        } label: {
-                            Text(session.isBusy ? "Сохранение…" : "Сохранить профиль")
-                                .font(.system(size: 15, weight: .heavy))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(theme.c.green))
-                        }
-                        .buttonStyle(.plain)
+                            .foregroundColor(profileOk ? theme.c.green : Color(red: 0.75, green: 0.18, blue: 0.18))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(14)
-                    .glassCard(radius: 20)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Смена пароля")
-                            .font(.system(size: 16, weight: .heavy))
-                            .foregroundColor(theme.c.ink)
-                        LabeledField(placeholder: "Текущий пароль", text: $currentPassword, secure: true)
-                        LabeledField(placeholder: "Новый пароль", text: $newPassword, secure: true)
-                        Button {
-                            Task {
-                                let ok = await session.changePassword(current: currentPassword, new: newPassword)
-                                if ok {
-                                    currentPassword = ""
-                                    newPassword = ""
-                                }
-                            }
-                        } label: {
-                            Text("Изменить пароль")
-                                .font(.system(size: 15, weight: .heavy))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(theme.c.green))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(14)
-                    .glassCard(radius: 20)
-
-                    if let err = session.errorMessage {
-                        Text(err)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(Color(red: 0.75, green: 0.18, blue: 0.18))
-                    }
-
                     Button {
-                        Task { await session.logout() }
+                        saveProfile()
                     } label: {
-                        HStack {
-                            Spacer()
-                            Text("Выйти из аккаунта")
-                                .font(.system(size: 15, weight: .heavy))
-                                .foregroundColor(Color(red: 0.75, green: 0.18, blue: 0.18))
-                            Spacer()
-                        }
-                        .frame(height: 46)
-                        .glassCard(radius: 18)
+                        actionButton("Save")
                     }
                     .buttonStyle(.plain)
-                } else {
-                    EmptyCard(text: "Вы не вошли в аккаунт.")
                 }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .glassCard(radius: 22)
+
+                VStack(spacing: 10) {
+                    LabeledField(placeholder: "Current Password", text: $currentPassword, secure: true)
+                    LabeledField(placeholder: "New Password", text: $newPassword, secure: true)
+                    LabeledField(placeholder: "Confirm Password", text: $confirmPassword, secure: true)
+                    if !passMessage.isEmpty {
+                        Text(passMessage)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(passOk ? theme.c.green : Color(red: 0.75, green: 0.18, blue: 0.18))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Button {
+                        changePassword()
+                    } label: {
+                        actionButton("Change Password")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .glassCard(radius: 22)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }
         .onAppear {
             if !initialized, let user = session.user {
                 initialized = true
                 email = user.email
-                firstName = user.firstName ?? ""
-                lastName = user.lastName ?? ""
-                if firstName.isEmpty || lastName.isEmpty {
+                if let fn = user.firstName, let ln = user.lastName, !fn.isEmpty || !ln.isEmpty {
+                    firstName = fn
+                    lastName = ln
+                } else {
                     let parts = user.name.split(separator: " ")
-                    if firstName.isEmpty { firstName = parts.first.map(String.init) ?? "" }
-                    if lastName.isEmpty { lastName = parts.count > 1 ? parts.dropFirst().joined(separator: " ") : "" }
+                    firstName = parts.first.map(String.init) ?? ""
+                    lastName = parts.count > 1 ? parts.dropFirst().joined(separator: " ") : ""
+                }
+            }
+        }
+    }
+
+    private func actionButton(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 15, weight: .heavy))
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(RoundedRectangle(cornerRadius: 23, style: .continuous).fill(theme.c.green))
+    }
+
+    private func saveProfile() {
+        let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fn = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ln = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if e.isEmpty || fn.isEmpty || ln.isEmpty {
+            profileOk = false
+            profileMessage = "Заполните все поля"
+            return
+        }
+        Task {
+            let ok = await session.updateProfile(email: e, firstName: fn, lastName: ln)
+            profileOk = ok
+            profileMessage = ok ? "Данные сохранены" : (session.errorMessage ?? "Ошибка. Попробуйте ещё раз.")
+        }
+    }
+
+    private func changePassword() {
+        if currentPassword.isEmpty || newPassword.isEmpty || confirmPassword.isEmpty {
+            passOk = false
+            passMessage = "Заполните все поля"
+            return
+        }
+        if newPassword != confirmPassword {
+            passOk = false
+            passMessage = "Пароли не совпадают"
+            return
+        }
+        if newPassword.count < 6 {
+            passOk = false
+            passMessage = "Пароль: минимум 6 символов"
+            return
+        }
+        Task {
+            let ok = await session.changePassword(current: currentPassword, new: newPassword)
+            passOk = ok
+            passMessage = ok ? "Пароль изменён" : (session.errorMessage ?? "Ошибка. Попробуйте ещё раз.")
+            if ok {
+                currentPassword = ""
+                newPassword = ""
+                confirmPassword = ""
+            }
+        }
+    }
+}
+
+// MARK: - Вход / регистрация
+
+struct AuthView: View {
+    @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var session: SessionStore
+    let register: Bool
+    @Binding var path: [Route]
+
+    @State private var login = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var firstName = ""
+    @State private var lastName = ""
+    @State private var message = ""
+    @State private var busy = false
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 16) {
+                ServerHostHeader()
+                    .padding(.top, 20)
+                VStack(spacing: 10) {
+                    if register {
+                        LabeledField(placeholder: "Email*", text: $email, keyboard: .emailAddress)
+                        LabeledField(placeholder: "Login*", text: $login)
+                        LabeledField(placeholder: "Password*", text: $password, secure: true)
+                        LabeledField(placeholder: "Name*", text: $firstName)
+                        LabeledField(placeholder: "Subname*", text: $lastName)
+                    } else {
+                        LabeledField(placeholder: "Login", text: $login)
+                        LabeledField(placeholder: "Password", text: $password, secure: true)
+                    }
+                    if !message.isEmpty {
+                        Text(message)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(Color(red: 0.75, green: 0.18, blue: 0.18))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Button {
+                        submit()
+                    } label: {
+                        Text(busy ? "…" : (register ? "Register" : "Auth"))
+                            .font(.system(size: 16, weight: .heavy))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(theme.c.green))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .glassCard(radius: 22)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private func submit() {
+        let l = login.trimmingCharacters(in: .whitespacesAndNewlines)
+        if register {
+            let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fn = firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let ln = lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if l.isEmpty || e.isEmpty || password.isEmpty || fn.isEmpty || ln.isEmpty {
+                message = "Заполните все поля"
+                return
+            }
+            busy = true
+            message = ""
+            Task {
+                let ok = await session.registerOnly(login: l, email: e, password: password, firstName: fn, lastName: ln)
+                busy = false
+                if ok {
+                    session.showToast("Аккаунт создан! Теперь войдите в него.")
+                    path.removeLast()
+                } else {
+                    message = session.errorMessage ?? "Ошибка. Попробуйте ещё раз."
+                }
+            }
+        } else {
+            if l.isEmpty || password.isEmpty {
+                message = "Заполните все поля"
+                return
+            }
+            busy = true
+            message = ""
+            Task {
+                let ok = await session.login(login: l, password: password)
+                busy = false
+                if ok {
+                    path.removeAll()
+                } else {
+                    message = session.errorMessage ?? "Ошибка. Попробуйте ещё раз."
                 }
             }
         }

@@ -207,8 +207,23 @@ final class PlayerManager: ObservableObject {
 
     // MARK: - Воспроизведение
 
+    private func buildItem(for track: Track) -> AVPlayerItem? {
+        if let local = DownloadStorage.existingURL(id: track.id) {
+            return AVPlayerItem(url: local)
+        }
+        guard let url = APIClient.streamURL(for: track) else { return nil }
+        let options: [String: Any] = [AVURLAssetOutOfBandMIMETypeKey: "audio/mpeg"]
+        let asset = AVURLAsset(url: url, options: options)
+        return AVPlayerItem(asset: asset)
+    }
+
+    func applyBass(_ db: Double) {
+        let gain = pow(10.0, db / 20.0)
+        player.volume = Float(max(0.0, min(1.0, gain)))
+    }
+
     private func load(_ track: Track, autoplay: Bool, startAt: Double = 0) {
-        guard let url = APIClient.streamURL(for: track) else {
+        guard let item = buildItem(for: track) else {
             errorMessage = "Некорректная ссылка на трек"
             return
         }
@@ -218,14 +233,13 @@ final class PlayerManager: ObservableObject {
         errorMessage = nil
         lastSyncedSecond = -1
 
-        let item = AVPlayerItem(url: url)
         statusObserver?.invalidate()
         statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 if item.status == .failed {
                     self?.isBuffering = false
                     self?.isPlaying = false
-                    self?.errorMessage = "Не удалось воспроизвести трек"
+                    self?.errorMessage = item.error?.localizedDescription ?? "Не удалось воспроизвести трек"
                 }
             }
         }
@@ -400,8 +414,8 @@ final class PlayerManager: ObservableObject {
         currentTime = (duration > 0 && pos < duration - 3) ? max(0, pos) : 0
         hasPlayed = true
         isPlaying = false
-        if let url = APIClient.streamURL(for: track) {
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        if let item = buildItem(for: track) {
+            player.replaceCurrentItem(with: item)
             if currentTime > 0 {
                 player.seek(to: CMTime(seconds: currentTime, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             }

@@ -55,7 +55,7 @@ struct HomeView: View {
                         .frame(width: 8, height: 8)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Новая, свежая, 7.77.41!")
+                    Text("Новая, свежая, \(AppInfo.version)!")
                         .font(.system(size: 15, weight: .heavy))
                         .foregroundColor(theme.c.ink)
                     Text("Нажмите, чтобы узнать подробности")
@@ -209,7 +209,7 @@ struct VersionSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        Text("ExplirM 7.77.41")
+                        Text("ExplirM \(AppInfo.version)")
                             .font(.system(size: 22, weight: .heavy))
                             .foregroundColor(theme.c.ink)
                         Spacer()
@@ -224,12 +224,13 @@ struct VersionSheet: View {
                             .font(.system(size: 16, weight: .heavy))
                             .foregroundColor(theme.c.ink)
                         bullet("Полностью нативный SwiftUI-клиент без WebView")
-                        bullet("Аккаунт: вход, регистрация, профиль, смена пароля")
-                        bullet("Избранное, дизлайки и плейлисты с синхронизацией")
-                        bullet("Поиск по серверу: треки, альбомы, исполнители")
+                        bullet("Liquid Glass-панели на iOS 26")
+                        bullet("Настройки как в вебе: память, загрузки, настройки клиента, обновления")
+                        bullet("Вкладка «Я» как в вебе: вход, регистрация, профиль, избранное, дизлайки")
                         bullet("Плеер: очередь, перемешивание, повтор, фон и Now Playing")
-                        bullet("Темы оформления: светлая, тёмная, EM7 (OLED)")
-                        bullet("Смена иконки: классика и ELEXOR")
+                        bullet("Аккаунт: вход, регистрация, профиль, смена пароля")
+                        bullet("Поиск по серверу: треки, альбомы, исполнители")
+                        bullet("Темы оформления: EM7 (Light), EM7 (Dark), EM7 (OLED)")
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
