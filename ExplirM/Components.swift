@@ -69,8 +69,17 @@ struct SkeletonView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .onAppear {
+                guard theme.animations else { return }
                 withAnimation(.linear(duration: 1.15).repeatForever(autoreverses: false)) {
                     phase = 1.6
+                }
+            }
+            .onChange(of: theme.animations) { on in
+                if on {
+                    phase = -1.2
+                    withAnimation(.linear(duration: 1.15).repeatForever(autoreverses: false)) {
+                        phase = 1.6
+                    }
                 }
             }
     }

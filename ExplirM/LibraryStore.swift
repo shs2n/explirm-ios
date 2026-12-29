@@ -84,10 +84,33 @@ final class LibraryStore: ObservableObject {
             albums = albumsRes.sorted { ($0.created_at ?? "") > ($1.created_at ?? "") }
             artists = artistsRes
             loaded = true
+            notifyNovelty(tracksRes, albumsRes)
         } catch {
             if tracks.isEmpty && albums.isEmpty { errorText = "Не удалось загрузить библиотеку" }
         }
         isLoading = false
+    }
+
+    private func notifyNovelty(_ newTracks: [Track], _ newAlbums: [Album]) {
+        let d = UserDefaults.standard
+        let tracksKey = "explir_seen_track_ids"
+        let albumsKey = "explir_seen_album_ids"
+        if let old = d.stringArray(forKey: tracksKey), !old.isEmpty {
+            let known = Set(old)
+            let added = newTracks.filter { !known.contains($0.id) }
+            if !added.isEmpty {
+                ExplirNotify.newTracks(count: added.count, names: added.prefix(3).map { $0.title })
+            }
+        }
+        d.set(newTracks.map { $0.id }, forKey: tracksKey)
+        if let old = d.stringArray(forKey: albumsKey), !old.isEmpty {
+            let known = Set(old)
+            let added = newAlbums.filter { !known.contains($0.id) }
+            if !added.isEmpty {
+                ExplirNotify.newAlbums(count: added.count, names: added.prefix(3).map { $0.name })
+            }
+        }
+        d.set(newAlbums.map { $0.id }, forKey: albumsKey)
     }
 
     func track(by id: String) -> Track? { tracks.first { $0.id == id } }
@@ -156,6 +179,7 @@ final class LibraryStore: ObservableObject {
             downloads.insert(item, at: 0)
             saveDownloads()
             NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
+            ActionLog.log("Скачано: \(track.title) (\(track.id))")
             return true
         } catch {
             return false
@@ -189,6 +213,7 @@ final class LibraryStore: ObservableObject {
         downloads.removeAll { $0.id == id }
         saveDownloads()
         NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
+        ActionLog.log("Удалена загрузка: \(id)")
     }
 
     func removeAllDownloads() {

@@ -37,10 +37,27 @@ struct HomeView: View {
             .padding(.bottom, 16)
         }
         .refreshable { await library.load(force: true) }
-        .task {
-            if theme.showUpdateBanner, updateInfo == nil {
+        .task(id: theme.showUpdateBanner) {
+            guard theme.showUpdateBanner else {
+                updateInfo = nil
+                return
+            }
+            let check = await APIClient.shared.checkClientUpdate()
+            if check.hasUpdate, let info = check.info {
+                updateInfo = info
+                ExplirNotify.updateAvailable(info.release)
+            } else {
+                updateInfo = nil
+            }
+        }
+        .onChange(of: theme.showUpdateBanner) { _ in
+            Task {
+                guard theme.showUpdateBanner else { return }
                 let check = await APIClient.shared.checkClientUpdate()
-                if check.hasUpdate { updateInfo = check.info }
+                if check.hasUpdate, let info = check.info {
+                    updateInfo = info
+                    ExplirNotify.updateAvailable(info.release)
+                }
             }
         }
         .sheet(isPresented: $showUpdateSheet) {
@@ -148,7 +165,8 @@ struct HomeView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ExplirButtonStyle(animated: theme.animations))
+            .trackContextMenu(track)
         }
         .padding(12)
         .glassCard(radius: 18)
@@ -183,7 +201,8 @@ struct HomeView: View {
                 } label: {
                     singleCard(track)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ExplirButtonStyle(animated: theme.animations))
+                .trackContextMenu(track)
             } else {
                 EmptyCard(text: "Пока нет синглов")
             }

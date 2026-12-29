@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 // MARK: - Версия
 
@@ -8,7 +9,7 @@ enum AppInfo {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "7.8"
     }
     static var build: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "4"
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "5"
     }
     static var version: String { "\(shortVersion)(R\(build))" }
 }
@@ -221,7 +222,10 @@ final class ThemeStore: ObservableObject {
         didSet { UserDefaults.standard.set(notifyInApp, forKey: "st_notif_inapp") }
     }
     @Published var notifyBackground: Bool {
-        didSet { UserDefaults.standard.set(notifyBackground, forKey: "st_notif_bg") }
+        didSet {
+            UserDefaults.standard.set(notifyBackground, forKey: "st_notif_bg")
+            if notifyBackground { ExplirNotify.requestAuthorization() }
+        }
     }
     @Published var notifyNewTracks: Bool {
         didSet { UserDefaults.standard.set(notifyNewTracks, forKey: "st_notif_tracks") }
@@ -298,6 +302,19 @@ final class ThemeStore: ObservableObject {
     var c: Palette { Palette.make(appearance) }
     var colorScheme: ColorScheme { appearance == .light ? .light : .dark }
 
+    /// Анимация с учётом пользовательской настройки «Анимации».
+    func anim(_ a: Animation = .explirSmooth) -> Animation? { animations ? a : nil }
+
+    /// Синхронизирует выбранную в настройках иконку с реально установленной системой.
+    func syncAppIcon() {
+        let alt = UIApplication.shared.alternateIconName
+        if let match = AppIconChoice.all.first(where: { $0.alternateName == alt }) {
+            if appIcon != match.id { appIcon = match.id }
+        } else if alt == nil, appIcon != "primary" {
+            appIcon = "primary"
+        }
+    }
+
     var accent: Color {
         switch aspectColor {
         case .spectrum: return c.green
@@ -363,20 +380,48 @@ final class ThemeStore: ObservableObject {
     }
 }
 
+// MARK: - Анимации (кривые из веб-клиента: cubic-bezier(.22,1,.36,1))
+
+extension Animation {
+    static let explirSmooth = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.42)
+    static let explirQuick = Animation.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24)
+    static let explirSoft = Animation.easeInOut(duration: 0.22)
+    static let explirSpring = Animation.spring(response: 0.42, dampingFraction: 0.82)
+}
+
+/// Кнопка с плавным нажатием (аналог transform: .15s ease из веб-клиента).
+struct ExplirButtonStyle: ButtonStyle {
+    var animated: Bool = true
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && animated ? 0.96 : 1.0)
+            .opacity(configuration.isPressed && animated ? 0.92 : 1.0)
+            .animation(animated ? .explirQuick : nil, value: configuration.isPressed)
+    }
+}
+
 // MARK: - Логи действий
 
 final class ActionLogStore: ObservableObject {
     static let shared = ActionLogStore()
     @Published var lines: [String] = []
 
+    init() {
+        lines = UserDefaults.standard.stringArray(forKey: "st_log_lines") ?? []
+    }
+
     func append(_ text: String) {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss"
         lines.insert("[\(f.string(from: Date()))] \(text)", at: 0)
         if lines.count > 400 { lines.removeLast(lines.count - 400) }
+        UserDefaults.standard.set(lines, forKey: "st_log_lines")
     }
 
-    func clear() { lines = [] }
+    func clear() {
+        lines = []
+        UserDefaults.standard.removeObject(forKey: "st_log_lines")
+    }
 }
 
 enum ActionLog {
@@ -385,6 +430,76 @@ enum ActionLog {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss"
         ActionLogStore.shared.append("[\(f.string(from: Date()))] \(text)")
+    }
+}
+
+// MARK: - Уведомления
+
+extension Notification.Name {
+    static let explirInAppNotify = Notification.Name("explir_in_app_notify")
+}
+
+enum ExplirNotify {
+    static func flag(_ key: String, default def: Bool) -> Bool {
+        let d = UserDefaults.standard
+        if d.object(forKey: key) == nil { return def }
+        return d.bool(forKey: key)
+    }
+
+    static func requestAuthorization() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    static func inApp(_ text: String) {
+        guard flag("st_notif_inapp", default: false) else { return }
+        NotificationCenter.default.post(name: .explirInAppNotify, object: text)
+    }
+
+    static func local(title: String, body: String, id: String) {
+        guard flag("st_notif_bg", default: true) else { return }
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            let fire = {
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = body
+                content.sound = .default
+                let req = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+                center.add(req)
+            }
+            if settings.authorizationStatus == .notDetermined {
+                center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in if granted { fire() } }
+            } else if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+                fire()
+            }
+        }
+    }
+
+    static func newTracks(count: Int, names: [String]) {
+        let body = count == 1 ? "Новый трек: \(names.first ?? "")" : "Новые треки: \(count)"
+        if flag("st_notif_tracks", default: true) {
+            local(title: "Новые треки", body: body, id: "tracks-\(Date().timeIntervalSince1970)")
+        }
+        inApp(body)
+    }
+
+    static func newAlbums(count: Int, names: [String]) {
+        let body = count == 1 ? "Новый альбом: \(names.first ?? "")" : "Новые альбомы: \(count)"
+        if flag("st_notif_albums", default: true) {
+            local(title: "Новые альбомы", body: body, id: "albums-\(Date().timeIntervalSince1970)")
+        }
+        inApp(body)
+    }
+
+    static func updateAvailable(_ release: String) {
+        let d = UserDefaults.standard
+        guard d.string(forKey: "explir_notified_update") != release else { return }
+        d.set(release, forKey: "explir_notified_update")
+        let body = "Доступно обновление \(release)"
+        if flag("st_notif_updates", default: true) {
+            local(title: "Обновление ExplirM", body: body, id: "update-\(release)")
+        }
+        inApp(body)
     }
 }
 

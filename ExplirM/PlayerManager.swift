@@ -14,24 +14,38 @@ final class AudioFX {
     var mono: Bool = false
     var bandGains: [Double] = [0, 0, 0, 0, 0]
 
+    var isActive: Bool {
+        if abs(gainDB) > 0.05 || mono { return true }
+        for g in bandGains where abs(g) > 0.05 { return true }
+        return false
+    }
+
     private init() {}
 }
 
 private final class FXTapState {
     var sampleRate: Double = 44100
+    var channels: Int = 2
+    var isFloat32: Bool = false
+    var isNonInterleaved: Bool = true
     var coeffs: [[Double]] = Array(repeating: [1, 0, 0, 0, 0], count: 5)
     var lastGains: [Double] = [999, 999, 999, 999, 999]
-    var lastRate: Double = 0
     // [band][channel][x1,x2,y1,y2]
     var st: [[[Double]]] = Array(repeating: Array(repeating: [0, 0, 0, 0], count: 2), count: 5)
 
-    func prepare(rate: Double) {
-        if rate != sampleRate || abs(rate - lastRate) > 1 {
+    func prepare(_ format: AudioStreamBasicDescription) {
+        let rate = format.mSampleRate > 0 ? format.mSampleRate : 44100
+        if abs(rate - sampleRate) > 1 {
             sampleRate = max(rate, 8000)
-            lastRate = rate
             lastGains = [999, 999, 999, 999, 999]
             st = Array(repeating: Array(repeating: [0, 0, 0, 0], count: 2), count: 5)
         }
+        channels = max(1, Int(format.mChannelsPerFrame))
+        isFloat32 = format.mFormatID == kAudioFormatLinearPCM
+            && (format.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+            && format.mBitsPerChannel == 32
+            && format.mBytesPerPacket > 0
+        isNonInterleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
     }
 
     func updateCoeffs(_ gains: [Double]) {
@@ -46,7 +60,7 @@ private final class FXTapState {
                 continue
             }
             let A = pow(10.0, g / 40.0)
-            let w0 = 2.0 * Double.pi * freqs[i] / sampleRate
+            let w0 = 2.0 * Double.pi * min(freqs[i], sampleRate * 0.45) / sampleRate
             let alpha = sin(w0) / (2.0 * q)
             let cw = cos(w0)
             let b0 = 1 + alpha * A
@@ -59,26 +73,75 @@ private final class FXTapState {
         }
     }
 
-    func processBuffer(_ p: UnsafeMutablePointer<Float>, frames: Int, channel: Int) {
+    @inline(__always)
+    private func processSample(_ input: Double, channel: Int) -> Double {
+        var x = input
+        let ch = channel < 2 ? channel : 0
+        for b in 0..<5 {
+            let cf = coeffs[b]
+            if cf[0] == 1 && cf[1] == 0 && cf[2] == 0 && cf[3] == 0 && cf[4] == 0 { continue }
+            var s = st[b][ch]
+            let y = cf[0] * x + cf[1] * s[0] + cf[2] * s[1] - cf[3] * s[2] - cf[4] * s[3]
+            s[1] = s[0]
+            s[0] = x
+            s[3] = s[2]
+            s[2] = y
+            st[b][ch] = s
+            x = y
+        }
+        return x
+    }
+
+    func process(_ bufferList: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
+        guard isFloat32, frames > 0 else { return }
+        let abl = UnsafeMutableAudioBufferListPointer(bufferList)
         let fx = AudioFX.shared
-        let gain = Float(pow(10.0, fx.gainDB / 20.0))
-        let ch = min(max(channel, 0), 1)
-        for n in 0..<frames {
-            var x = Double(p[n])
-            for b in 0..<5 {
-                let cf = coeffs[b]
-                if cf[0] == 1 && cf[1] == 0 && cf[2] == 0 && cf[3] == 0 && cf[4] == 0 { continue }
-                var s = st[b][ch]
-                let y = cf[0] * x + cf[1] * s[0] + cf[2] * s[1] - cf[3] * s[2] - cf[4] * s[3]
-                s[1] = s[0]
-                s[0] = x
-                s[3] = s[2]
-                s[2] = y
-                st[b][ch] = s
-                x = y
+        updateCoeffs(fx.bandGains)
+        let gain = pow(10.0, fx.gainDB / 20.0)
+
+        if isNonInterleaved {
+            let count = min(abl.count, max(1, channels))
+            guard count > 0 else { return }
+            if fx.mono && count >= 2,
+               let raw0 = abl[0].mData, let raw1 = abl[1].mData {
+                let p0 = raw0.assumingMemoryBound(to: Float.self)
+                let p1 = raw1.assumingMemoryBound(to: Float.self)
+                for n in 0..<frames {
+                    let m = (p0[n] + p1[n]) * 0.5
+                    p0[n] = m
+                    p1[n] = m
+                }
             }
-            let out = x * Double(gain)
-            p[n] = Float(max(-1.0, min(1.0, out)))
+            for c in 0..<count {
+                guard let raw = abl[c].mData else { continue }
+                let p = raw.assumingMemoryBound(to: Float.self)
+                for n in 0..<frames {
+                    let y = processSample(Double(p[n]), channel: c)
+                    let out = y * gain
+                    p[n] = Float(max(-1.0, min(1.0, out)))
+                }
+            }
+        } else {
+            guard abl.count >= 1, let raw = abl[0].mData else { return }
+            let p = raw.assumingMemoryBound(to: Float.self)
+            let chCount = max(1, Int(abl[0].mNumberChannels))
+            if fx.mono && chCount > 1 {
+                for n in 0..<frames {
+                    let base = n * chCount
+                    var sum: Float = 0
+                    for c in 0..<chCount { sum += p[base + c] }
+                    let m = sum / Float(chCount)
+                    for c in 0..<chCount { p[base + c] = m }
+                }
+            }
+            for n in 0..<frames {
+                let base = n * chCount
+                for c in 0..<chCount {
+                    let y = processSample(Double(p[base + c]), channel: c)
+                    let out = y * gain
+                    p[base + c] = Float(max(-1.0, min(1.0, out)))
+                }
+            }
         }
     }
 }
@@ -95,7 +158,7 @@ private func explirTapFinalize(_ tap: MTAudioProcessingTap) {
 private func explirTapPrepare(_ tap: MTAudioProcessingTap, _ maxFrames: CMItemCount, _ processingFormat: UnsafePointer<AudioStreamBasicDescription>) {
     let storage = MTAudioProcessingTapGetStorage(tap)
     let state = Unmanaged<FXTapState>.fromOpaque(storage).takeUnretainedValue()
-    state.prepare(rate: processingFormat.pointee.mSampleRate)
+    state.prepare(processingFormat.pointee)
 }
 
 private func explirTapUnprepare(_ tap: MTAudioProcessingTap) {}
@@ -104,28 +167,15 @@ private func explirTapProcess(_ tap: MTAudioProcessingTap, _ numberFrames: CMIte
     var srcFlags = MTAudioProcessingTapFlags()
     var outFrames = CMItemCount(0)
     let status = MTAudioProcessingTapGetSourceAudio(tap, numberFrames, bufferList, &srcFlags, nil, &outFrames)
-    if status != noErr { return }
+    flagsOut.pointee = srcFlags
+    guard status == noErr else {
+        numberFramesOut.pointee = 0
+        return
+    }
+    numberFramesOut.pointee = outFrames
     let storage = MTAudioProcessingTapGetStorage(tap)
     let state = Unmanaged<FXTapState>.fromOpaque(storage).takeUnretainedValue()
-    let fx = AudioFX.shared
-    state.updateCoeffs(fx.bandGains)
-    let abl = UnsafeMutableAudioBufferListPointer(bufferList)
-    let frames = Int(outFrames)
-    let wrap = min(abl.count, 2)
-    if wrap == 0 { return }
-    if fx.mono && wrap >= 2, let p0 = abl[0].mData?.assumingMemoryBound(to: Float.self), let p1 = abl[1].mData?.assumingMemoryBound(to: Float.self) {
-        for i in 0..<frames {
-            let m = (p0[i] + p1[i]) * 0.5
-            p0[i] = m
-            p1[i] = m
-        }
-    }
-    for c in 0..<wrap {
-        if let p = abl[c].mData?.assumingMemoryBound(to: Float.self) {
-            state.processBuffer(p, frames: frames, channel: c)
-        }
-    }
-    flagsOut.pointee = srcFlags
+    state.process(bufferList, frames: Int(outFrames))
 }
 
 // MARK: - Менеджер плеера
@@ -162,14 +212,29 @@ final class PlayerManager: ObservableObject {
     private var failObserver: NSObjectProtocol?
     private var statusObserver: NSKeyValueObservation?
     private var artTask: Task<Void, Never>?
+    private var itemTask: Task<Void, Never>?
+    private var fadeTask: Task<Void, Never>?
+    private var prefetchTask: Task<Void, Never>?
+    private var lyricsTask: Task<Void, Never>?
     private var currentIndex: Int = -1
     private var lastSyncedSecond: Int = -1
     private var fallbackTracks = Set<String>()
+    private var loadGeneration: Int = 0
+
+    // prefetch
+    private var prefetchTrackID: String?
+    private var prefetchFileURL: URL?
+
+    // mediaword
+    private var lyricLines: [LyricLine] = []
+    private var lyricsForTrack: String?
+    private var lastMediawordText: String = ""
 
     private let defaults = UserDefaults.standard
     private let lastTrackKey = "explirm_last_track"
     private let lastPosKey = "explirm_last_pos"
     private let lastDurKey = "explirm_last_dur"
+    private let queueIDsKey = "explirm_queue_ids"
 
     init() {
         configureAudioSession()
@@ -200,6 +265,12 @@ final class PlayerManager: ObservableObject {
             }
         }
     }
+
+    // MARK: - Настройки (из UserDefaults, пишутся ThemeStore)
+
+    private var fastLoadEnabled: Bool { defaults.bool(forKey: "st_fastload") }
+    private var crossfadeEnabled: Bool { defaults.bool(forKey: "st_crossfade") }
+    private var mediawordEnabled: Bool { defaults.bool(forKey: "st_mediaword") }
 
     // MARK: - Audio session и пульт
 
@@ -283,6 +354,21 @@ final class PlayerManager: ObservableObject {
         if sec != lastSyncedSecond {
             lastSyncedSecond = sec
             updateNowPlayingRate()
+            refreshMediaword(force: false)
+        }
+
+        // Плавный переход (crossfade): затухание в конце трека.
+        if isPlaying, player.currentItem != nil {
+            if crossfadeEnabled, duration > 1.5 {
+                let remaining = duration - currentTime
+                if remaining > 0.02 && remaining < 1.2 {
+                    player.volume = Float(max(0.0, min(1.0, remaining / 1.2)))
+                } else if remaining >= 1.2 && player.volume < 1.0 && fadeTask == nil {
+                    player.volume = 1.0
+                }
+            } else if !crossfadeEnabled && player.volume != 1.0 {
+                player.volume = 1.0
+            }
         }
     }
 
@@ -317,18 +403,99 @@ final class PlayerManager: ObservableObject {
             }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        refreshMediaword(force: true)
+    }
+
+    // MARK: - MEDIAWORD (текст песни в Now Playing вместо автора)
+
+    func settingsDidChange() {
+        if mediawordEnabled {
+            if lyricsForTrack != current?.id {
+                loadLyricsIfNeeded(for: current)
+            } else {
+                refreshMediaword(force: true)
+            }
+        } else {
+            lyricsTask?.cancel()
+            lyricLines = []
+            lastMediawordText = ""
+            refreshMediaword(force: true)
+        }
+    }
+
+    private func loadLyricsIfNeeded(for track: Track?) {
+        lyricsTask?.cancel()
+        lyricLines = []
+        lastMediawordText = ""
+        lyricsForTrack = nil
+        guard mediawordEnabled, let track = track, let url = APIClient.lyricsURL(for: track.id) else { return }
+        lyricsForTrack = track.id
+        let id = track.id
+        lyricsTask = Task { [weak self] in
+            guard let (data, resp) = try? await URLSession.shared.data(from: url) else { return }
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
+            guard let text = String(data: data, encoding: .utf8) else { return }
+            let parsed = LyricsParser.parse(text)
+            await MainActor.run {
+                guard let self = self, self.current?.id == id else { return }
+                self.lyricLines = parsed
+                self.refreshMediaword(force: true)
+            }
+        }
+    }
+
+    private func refreshMediaword(force: Bool) {
+        guard let cur = current else { return }
+        var artist = cur.artist
+        if mediawordEnabled, !lyricLines.isEmpty {
+            let t = currentTime.isFinite ? max(0, currentTime) : 0
+            let idx = LyricsParser.lineIndex(lyricLines, at: t)
+            if idx >= 0 && idx < lyricLines.count {
+                let line = lyricLines[idx]
+                if line.wordLevel {
+                    let wi = LyricsParser.wordIndex(line, at: t)
+                    if wi >= 0 && wi < line.tokens.count {
+                        artist = line.tokens.prefix(wi + 1).map { $0.text }.joined(separator: " ")
+                    } else {
+                        artist = line.text
+                    }
+                } else {
+                    artist = line.text
+                }
+            } else {
+                artist = ""
+            }
+        }
+        if !force && artist == lastMediawordText { return }
+        lastMediawordText = artist
+        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        info[MPMediaItemPropertyTitle] = cur.title
+        info[MPMediaItemPropertyArtist] = artist.isEmpty ? cur.artist : artist
+        if info[MPMediaItemPropertyPlaybackDuration] == nil {
+            info[MPMediaItemPropertyPlaybackDuration] = duration > 0 ? duration : cur.durationValue
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     // MARK: - Звуковые настройки
 
     func applyAudio(gainDB: Double, mono: Bool, bands: [Double]) {
+        let wasActive = AudioFX.shared.isActive
         AudioFX.shared.gainDB = gainDB
         AudioFX.shared.mono = mono
         AudioFX.shared.bandGains = bands
-        player.volume = 1.0
+        let nowActive = AudioFX.shared.isActive
+        if wasActive != nowActive, let cur = current, player.currentItem != nil {
+            let pos = currentTime
+            let playing = isPlaying
+            let hadPlayed = hasPlayed
+            load(cur, autoplay: playing, startAt: pos)
+            hasPlayed = hadPlayed
+        }
+        ActionLog.log("Звук: \(Int(gainDB)) дБ, \(mono ? "моно" : "стерео"), эквалайзер \(bands.map { Int($0) })")
     }
 
-    // MARK: - Воспроизведение
+    // MARK: - Подготовка элемента воспроизведения
 
     private func makeTap() -> MTAudioProcessingTap? {
         var callbacks = MTAudioProcessingTapCallbacks(
@@ -345,80 +512,168 @@ final class PlayerManager: ObservableObject {
         return st == noErr ? tap : nil
     }
 
-    private func setMix(_ item: AVPlayerItem, track: AVAssetTrack) {
-        guard let tap = makeTap() else { return }
+    private func makeMix(track: AVAssetTrack) -> AVAudioMix? {
+        guard let tap = makeTap() else { return nil }
         let params = AVMutableAudioMixInputParameters(track: track)
         params.audioTapProcessor = tap
         let mix = AVMutableAudioMix()
         mix.inputParameters = [params]
-        item.audioMix = mix
+        return mix
     }
 
-    private func attachFX(_ item: AVPlayerItem, asset: AVAsset) {
-        let tracks = asset.tracks(withMediaType: .audio)
-        if let track = tracks.first {
-            setMix(item, track: track)
-            return
-        }
-        Task { [weak self] in
-            if let track = try? await asset.loadTracks(withMediaType: .audio).first {
-                self?.setMix(item, track: track)
-            }
-        }
+    private func prefetchedFileURL(id: String) -> URL? {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return caches.appendingPathComponent("ExplirMPrefetch").appendingPathComponent(id + ".mp3")
     }
 
-    private func buildItem(for track: Track) -> AVPlayerItem? {
+    private func prepareItem(for track: Track) async -> AVPlayerItem? {
+        var asset: AVURLAsset?
         if let local = DownloadStorage.existingURL(id: track.id) {
-            let asset = AVURLAsset(url: local)
-            let item = AVPlayerItem(asset: asset)
-            attachFX(item, asset: asset)
-            return item
+            asset = AVURLAsset(url: local)
+        } else if let pref = prefetchedFileURL(id: track.id), FileManager.default.fileExists(atPath: pref.path) {
+            asset = AVURLAsset(url: pref)
+        } else if let url = APIClient.streamURL(for: track) {
+            asset = AVURLAsset(url: url, options: ["AVURLAssetOutOfBandMIMETypeKey": "audio/mpeg"])
         }
-        guard let url = APIClient.streamURL(for: track) else { return nil }
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetOutOfBandMIMETypeKey": "audio/mpeg"])
+        guard let asset = asset else { return nil }
         let item = AVPlayerItem(asset: asset)
-        attachFX(item, asset: asset)
+        if AudioFX.shared.isActive, let at = try? await asset.loadTracks(withMediaType: .audio).first, let mix = makeMix(track: at) {
+            item.audioMix = mix
+        }
         return item
     }
 
-    private func load(_ track: Track, autoplay: Bool, startAt: Double = 0) {
-        guard let item = buildItem(for: track) else {
-            errorMessage = "Некорректная ссылка на трек"
+    private func startPrefetchNext() {
+        prefetchTask?.cancel()
+        guard fastLoadEnabled, let cur = current else { return }
+        let nextTrack: Track?
+        if queue.count > 1 {
+            var idx = currentIndex
+            if shuffleEnabled {
+                var candidate = currentIndex
+                var tries = 0
+                while candidate == currentIndex && tries < 12 {
+                    candidate = Int.random(in: 0..<queue.count)
+                    tries += 1
+                }
+                idx = candidate
+            } else {
+                idx = currentIndex + 1
+                if idx >= queue.count { idx = repeatMode == .off ? 0 : 0 }
+            }
+            nextTrack = queue.indices.contains(idx) && queue[idx].id != cur.id ? queue[idx] : nil
+        } else {
+            nextTrack = nil
+        }
+        guard let next = nextTrack, next.id != cur.id else { return }
+        if DownloadStorage.existingURL(id: next.id) != nil { return }
+        if let existing = prefetchedFileURL(id: next.id), FileManager.default.fileExists(atPath: existing.path) {
+            prefetchTrackID = next.id
+            prefetchFileURL = existing
             return
         }
+        guard let url = APIClient.streamURL(for: next) else { return }
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("ExplirMPrefetch", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dst = dir.appendingPathComponent(next.id + ".mp3")
+        let nextID = next.id
+        prefetchTrackID = nextID
+        prefetchTask = Task { [weak self] in
+            do {
+                let (tmp, resp) = try await URLSession.shared.download(from: url)
+                guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
+                try? FileManager.default.removeItem(at: dst)
+                try FileManager.default.moveItem(at: tmp, to: dst)
+                await MainActor.run {
+                    guard let self = self else { return }
+                    if self.current?.id != nextID {
+                        self.prefetchFileURL = dst
+                        ActionLog.log("Предзагрузка: \(nextID)")
+                    }
+                }
+            } catch {}
+        }
+    }
+
+    // MARK: - Воспроизведение
+
+    private func startFadeInIfNeeded() {
+        fadeTask?.cancel()
+        fadeTask = nil
+        if crossfadeEnabled {
+            player.volume = 0
+            fadeTask = Task { [weak self] in
+                for i in 1...11 {
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                    if Task.isCancelled { return }
+                    self?.player.volume = Float(i) / 11.0
+                }
+                self?.fadeTask = nil
+            }
+        } else {
+            player.volume = 1.0
+        }
+    }
+
+    private func load(_ track: Track, autoplay: Bool, startAt: Double = 0) {
+        loadGeneration += 1
+        let gen = loadGeneration
+        itemTask?.cancel()
+        fadeTask?.cancel()
+        fadeTask = nil
+        statusObserver?.invalidate()
+
         current = track
         currentTime = max(0, startAt)
         duration = track.durationValue
         errorMessage = nil
         lastSyncedSecond = -1
+        isBuffering = autoplay
+        isPlaying = autoplay
+        if autoplay { hasPlayed = true }
+        player.replaceCurrentItem(with: nil)
+        defaults.set(track.id, forKey: lastTrackKey)
+        saveQueueIDs()
+        updateNowPlaying(track)
+        loadLyricsIfNeeded(for: track)
+        ActionLog.log(autoplay ? "Воспроизведение: \(track.title) (\(track.id))" : "Выбран трек: \(track.title) (\(track.id))")
 
-        statusObserver?.invalidate()
-        statusObserver = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            Task { @MainActor in
-                if item.status == .failed {
-                    self?.handleRemoteFailure(item.error?.localizedDescription)
+        itemTask = Task { [weak self] in
+            guard let self = self else { return }
+            let item = await self.prepareItem(for: track)
+            guard self.loadGeneration == gen else { return }
+            guard let item = item else {
+                self.isBuffering = false
+                self.isPlaying = false
+                self.errorMessage = "Некорректная ссылка на трек"
+                return
+            }
+            self.statusObserver?.invalidate()
+            self.statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+                if it.status == .failed {
+                    let d = it.error?.localizedDescription
+                    Task { @MainActor in
+                        guard let self = self, self.loadGeneration == gen else { return }
+                        self.handleRemoteFailure(d)
+                    }
                 }
             }
+            self.player.replaceCurrentItem(with: item)
+            if startAt > 0 {
+                let t = CMTime(seconds: startAt, preferredTimescale: 600)
+                self.player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            if self.isPlaying {
+                self.configureAudioSession()
+                self.startFadeInIfNeeded()
+                self.player.play()
+                self.isBuffering = true
+            } else {
+                self.player.volume = 1.0
+            }
+            self.updateNowPlaying(track)
+            if self.fastLoadEnabled { self.startPrefetchNext() }
         }
-
-        player.replaceCurrentItem(with: item)
-        if startAt > 0 {
-            let t = CMTime(seconds: startAt, preferredTimescale: 600)
-            player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
-        }
-
-        if autoplay {
-            configureAudioSession()
-            player.play()
-            isPlaying = true
-            hasPlayed = true
-            isBuffering = true
-            defaults.set(track.id, forKey: lastTrackKey)
-            ActionLog.log("Воспроизведение: \(track.title) (\(track.id))")
-        } else {
-            isPlaying = false
-        }
-        updateNowPlaying(track)
     }
 
     private func handleRemoteFailure(_ detail: String? = nil) {
@@ -445,6 +700,7 @@ final class PlayerManager: ObservableObject {
         errorMessage = nil
         let expectedId = cur.id
         let startAt = currentTime
+        let gen = loadGeneration
         Task { [weak self] in
             guard let self = self else { return }
             do {
@@ -455,15 +711,20 @@ final class PlayerManager: ObservableObject {
                 let dst = FileManager.default.temporaryDirectory.appendingPathComponent(expectedId + ".mp3")
                 try? FileManager.default.removeItem(at: dst)
                 try FileManager.default.moveItem(at: tmp, to: dst)
-                guard self.current?.id == expectedId else { return }
+                guard self.current?.id == expectedId, self.loadGeneration == gen else { return }
                 self.statusObserver?.invalidate()
-                let item = AVPlayerItem(url: dst)
+                let asset = AVURLAsset(url: dst)
+                let item = AVPlayerItem(asset: asset)
+                if AudioFX.shared.isActive, let at = try? await asset.loadTracks(withMediaType: .audio).first, let mix = self.makeMix(track: at) {
+                    item.audioMix = mix
+                }
                 self.player.replaceCurrentItem(with: item)
                 if startAt > 0 {
                     let t = CMTime(seconds: startAt, preferredTimescale: 600)
                     _ = await self.player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero)
                 }
                 self.configureAudioSession()
+                self.startFadeInIfNeeded()
                 self.player.play()
                 self.isPlaying = true
                 self.hasPlayed = true
@@ -492,20 +753,24 @@ final class PlayerManager: ObservableObject {
             queue = [track]
             currentIndex = 0
         }
+        saveQueueIDs()
 
         if current?.id == track.id {
             if isPlaying {
                 player.pause()
                 isPlaying = false
+                ActionLog.log("Пауза: \(track.title)")
                 updateNowPlayingRate()
             } else {
                 configureAudioSession()
                 if player.currentItem == nil {
                     load(track, autoplay: true, startAt: currentTime)
                 } else {
+                    startFadeInIfNeeded()
                     player.play()
                     isPlaying = true
                     hasPlayed = true
+                    ActionLog.log("Продолжение: \(track.title)")
                     updateNowPlayingRate()
                 }
             }
@@ -519,15 +784,18 @@ final class PlayerManager: ObservableObject {
         if isPlaying {
             player.pause()
             isPlaying = false
+            ActionLog.log("Пауза")
             updateNowPlayingRate()
         } else {
             configureAudioSession()
             if player.currentItem == nil {
                 load(cur, autoplay: true, startAt: currentTime)
             } else {
+                if crossfadeEnabled && player.volume == 0 { startFadeInIfNeeded() } else { player.volume = 1.0 }
                 player.play()
                 isPlaying = true
                 hasPlayed = true
+                ActionLog.log("Играть")
                 updateNowPlayingRate()
             }
         }
@@ -541,7 +809,10 @@ final class PlayerManager: ObservableObject {
         advance(auto: true)
     }
 
-    func next() { advance(auto: false) }
+    func next() {
+        ActionLog.log("Следующий трек")
+        advance(auto: false)
+    }
 
     private func advance(auto: Bool) {
         guard let cur = current else { return }
@@ -584,6 +855,7 @@ final class PlayerManager: ObservableObject {
 
     func previous() {
         guard let cur = current else { return }
+        ActionLog.log("Предыдущий трек")
         if currentTime > 3 {
             seek(to: 0)
             return
@@ -606,19 +878,26 @@ final class PlayerManager: ObservableObject {
         currentTime = clamped
         lastSyncedSecond = -1
         updateNowPlayingRate()
+        refreshMediaword(force: false)
     }
 
     // MARK: - Очередь
+
+    private func saveQueueIDs() {
+        defaults.set(queue.map { $0.id }, forKey: queueIDsKey)
+    }
 
     func addToQueue(_ track: Track) {
         if current == nil {
             queue = [track]
             currentIndex = 0
+            saveQueueIDs()
             load(track, autoplay: false)
             return
         }
         if !queue.contains(where: { $0.id == track.id }) {
             queue.append(track)
+            saveQueueIDs()
         }
         ActionLog.log("В очередь: \(track.title)")
     }
@@ -627,6 +906,7 @@ final class PlayerManager: ObservableObject {
         if current == nil {
             queue = [track]
             currentIndex = 0
+            saveQueueIDs()
             load(track, autoplay: false)
             return
         }
@@ -638,6 +918,7 @@ final class PlayerManager: ObservableObject {
         } else if !queue.contains(where: { $0.id == track.id }) {
             queue.append(track)
         }
+        saveQueueIDs()
         ActionLog.log("После текущего: \(track.title)")
     }
 
@@ -646,6 +927,7 @@ final class PlayerManager: ObservableObject {
         if queue[idx].id == current?.id { return }
         queue.remove(at: idx)
         if idx < currentIndex { currentIndex -= 1 }
+        saveQueueIDs()
     }
 
     // MARK: - Сохранённый трек (Продолжить)
@@ -655,25 +937,49 @@ final class PlayerManager: ObservableObject {
         guard let id = defaults.string(forKey: lastTrackKey), let track = tracks.first(where: { $0.id == id }) else { return }
         let pos = defaults.double(forKey: lastPosKey)
         let dur = defaults.double(forKey: lastDurKey)
-        queue = [track]
-        currentIndex = 0
+        if let ids = defaults.stringArray(forKey: queueIDsKey), !ids.isEmpty {
+            var q: [Track] = []
+            var seen = Set<String>()
+            for tid in ids {
+                if let t = tracks.first(where: { $0.id == tid }), !seen.contains(tid) {
+                    q.append(t)
+                    seen.insert(tid)
+                }
+            }
+            if !q.contains(where: { $0.id == id }) { q.insert(track, at: 0) }
+            queue = q
+            currentIndex = q.firstIndex(where: { $0.id == id }) ?? 0
+        } else {
+            queue = [track]
+            currentIndex = 0
+        }
         current = track
         duration = dur > 0 ? dur : track.durationValue
         currentTime = (duration > 0 && pos < duration - 3) ? max(0, pos) : 0
         hasPlayed = true
         isPlaying = false
-        if let item = buildItem(for: track) {
-            player.replaceCurrentItem(with: item)
-            if currentTime > 0 {
-                player.seek(to: CMTime(seconds: currentTime, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        loadGeneration += 1
+        let gen = loadGeneration
+        itemTask?.cancel()
+        itemTask = Task { [weak self] in
+            guard let self = self else { return }
+            let item = await self.prepareItem(for: track)
+            guard self.loadGeneration == gen, self.current?.id == id, self.player.currentItem == nil else { return }
+            if let item = item {
+                self.player.replaceCurrentItem(with: item)
+                if self.currentTime > 0 {
+                    self.player.seek(to: CMTime(seconds: self.currentTime, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                }
             }
         }
         updateNowPlaying(track)
+        loadLyricsIfNeeded(for: track)
     }
 
     func resumeLastPlayed() {
         guard current != nil else { return }
         configureAudioSession()
+        startFadeInIfNeeded()
         player.play()
         isPlaying = true
         hasPlayed = true

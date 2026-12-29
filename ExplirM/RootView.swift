@@ -89,13 +89,18 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .presentAddToPlaylist)) { note in
             if let t = note.object as? Track { playlistTarget = t }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .explirInAppNotify)) { note in
+            if let text = note.object as? String { session.showToast(text) }
+        }
         .task { @MainActor in
             if !didBootstrap {
                 didBootstrap = true
+                theme.syncAppIcon()
                 await library.load()
                 await session.bootstrap()
                 player.restoreLastPlayed(from: library.tracks)
                 applyAudio()
+                player.settingsDidChange()
             }
         }
         .onChange(of: player.current?.id) { _ in
@@ -110,6 +115,7 @@ struct RootView: View {
         .onChange(of: theme.eqMid) { _ in applyAudio() }
         .onChange(of: theme.eqMidHigh) { _ in applyAudio() }
         .onChange(of: theme.eqHigh) { _ in applyAudio() }
+        .onChange(of: theme.mediaword) { _ in player.settingsDidChange() }
     }
 
     private func applyAudio() {
@@ -142,7 +148,7 @@ struct RootView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .glassPill(radius: 22)
-                    .transition(.opacity)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
             if library.batchActive {
                 batchBanner
@@ -150,8 +156,8 @@ struct RootView: View {
             }
         }
         .padding(.top, 72)
-        .animation(.easeInOut(duration: 0.2), value: session.toast)
-        .animation(.easeInOut(duration: 0.2), value: library.batchActive)
+        .animation(theme.anim(.explirSoft), value: session.toast)
+        .animation(theme.anim(.explirSoft), value: library.batchActive)
     }
 
     private var batchBanner: some View {
@@ -170,6 +176,7 @@ struct RootView: View {
                     Capsule()
                         .fill(theme.accent)
                         .frame(width: max(0, geo.size.width * CGFloat(library.batchTotal > 0 ? Double(library.batchDone) / Double(library.batchTotal) : 0)))
+                        .animation(.linear(duration: 0.25), value: library.batchDone)
                 }
             }
             .frame(height: 4)
@@ -194,7 +201,6 @@ struct TabStack<Content: View>: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: PlayerManager
 
-    @State private var showMenu = false
     @State private var confirmReset = false
 
     init(item: AppTab, path: Binding<[Route]>, showFullPlayer: Binding<Bool>, @ViewBuilder content: () -> Content) {
@@ -209,16 +215,8 @@ struct TabStack<Content: View>: View {
             TopBar(
                 canGoBack: !path.isEmpty,
                 onBack: { if !path.isEmpty { path.removeLast() } },
-                onMenuToggle: { withAnimation(.easeInOut(duration: 0.2)) { showMenu.toggle() } },
-                menuOpen: showMenu,
-                onSelect: { route in
-                    showMenu = false
-                    if let route = route { path.append(route) }
-                },
-                onReset: {
-                    showMenu = false
-                    confirmReset = true
-                }
+                onRoute: { route in path.append(route) },
+                onReset: { confirmReset = true }
             )
             .zIndex(20)
 
@@ -235,8 +233,10 @@ struct TabStack<Content: View>: View {
                     MiniPlayerBar(onTap: { showFullPlayer = true })
                         .padding(.horizontal, 10)
                         .padding(.bottom, 4)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .animation(theme.anim(.explirSoft), value: player.current != nil)
         }
         .alert("Сбросить данные?", isPresented: $confirmReset) {
             Button("Сбросить", role: .destructive) { resetData() }
@@ -256,92 +256,86 @@ struct TabStack<Content: View>: View {
     }
 }
 
-// MARK: - Верхняя панель с раскрывающимся меню
+// MARK: - Верхняя панель с нативным Liquid Glass меню
 
 struct TopBar: View {
     @EnvironmentObject private var theme: ThemeStore
     let canGoBack: Bool
     let onBack: () -> Void
-    let onMenuToggle: () -> Void
-    let menuOpen: Bool
-    let onSelect: (Route?) -> Void
+    let onRoute: (Route) -> Void
     let onReset: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            GlassGroup(spacing: 12) {
-                HStack(spacing: 10) {
-                    if canGoBack {
-                        Button(action: onBack) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundColor(theme.c.ink)
-                                .frame(width: 48, height: 48)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .glassPill(radius: 24, interactive: true)
-                    }
-
-                    HStack {
-                        Spacer()
-                        logoView
-                        Spacer()
-                    }
-                    .frame(height: 54)
-                    .frame(maxWidth: .infinity)
-                    .glassPill(radius: 27)
-
-                    Button(action: onMenuToggle) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundColor(theme.accent)
-                            .frame(width: 54, height: 54)
+        GlassGroup(spacing: 12) {
+            HStack(spacing: 10) {
+                if canGoBack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(theme.c.ink)
+                            .frame(width: 48, height: 48)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .glassPill(radius: 27, interactive: true)
+                    .buttonStyle(ExplirButtonStyle(animated: theme.animations))
+                    .glassPill(radius: 24, interactive: true)
                 }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 12)
-            .padding(.top, 6)
-            .padding(.bottom, 4)
 
-            if menuOpen {
-                VStack(spacing: 0) {
-                    menuRow("Память", "memorychip") { onSelect(.settings(.memory)) }
-                    menuRow("Скачанные треки", "arrow.down.circle") { onSelect(.settings(.downloads)) }
-                    menuRow("Настройки клиента", "slider.horizontal.3") { onSelect(.settings(.client)) }
-                    menuRow("Обновления для клиента", "arrow.triangle.2.circlepath") { onSelect(.settings(.update)) }
-                    Divider().padding(.horizontal, 12)
-                    menuRow("Сбросить данные", "trash") { onReset() }
-                    Button {
-                        onSelect(.packageInfo)
-                    } label: {
-                        HStack {
-                            Text("Версия:")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(theme.c.ink)
-                            Spacer()
-                            Text(AppInfo.version)
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(theme.c.muted)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 46)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                HStack {
+                    Spacer()
+                    logoView
+                    Spacer()
                 }
-                .frame(width: 262)
-                .glassCard(radius: 20)
-                .padding(.trailing, 12)
-                .padding(.top, 66)
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
-                .zIndex(30)
+                .frame(height: 54)
+                .frame(maxWidth: .infinity)
+                .glassPill(radius: 27)
+
+                Menu {
+                    Button {
+                        onRoute(.settings(.memory))
+                    } label: {
+                        Label("Память", systemImage: "memorychip")
+                    }
+                    Button {
+                        onRoute(.settings(.downloads))
+                    } label: {
+                        Label("Скачанные треки", systemImage: "arrow.down.circle")
+                    }
+                    Button {
+                        onRoute(.settings(.client))
+                    } label: {
+                        Label("Настройки клиента", systemImage: "slider.horizontal.3")
+                    }
+                    Button {
+                        onRoute(.settings(.update))
+                    } label: {
+                        Label("Обновления для клиента", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        onReset()
+                    } label: {
+                        Label("Сбросить данные", systemImage: "trash")
+                    }
+                    Button {
+                        onRoute(.packageInfo)
+                    } label: {
+                        Label("Версия: \(AppInfo.version)", systemImage: "info.circle")
+                    }
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundColor(theme.accent)
+                        .frame(width: 54, height: 54)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ExplirButtonStyle(animated: theme.animations))
+                .glassPill(radius: 27, interactive: true)
             }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
     }
 
     private var logoView: some View {
@@ -358,24 +352,5 @@ struct TopBar: View {
                     .foregroundColor(theme.c.ink)
             }
         }
-    }
-
-    private func menuRow(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(theme.accent)
-                    .frame(width: 22)
-                Text(title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(theme.c.ink)
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 46)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }

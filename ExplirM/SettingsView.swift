@@ -492,11 +492,14 @@ struct StToggleCard: View {
             Spacer(minLength: 0)
             Toggle("", isOn: $isOn)
                 .labelsHidden()
-                .tint(theme.c.green)
+                .tint(theme.accent)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(radius: 18)
+        .onChange(of: isOn) { v in
+            ActionLog.log("Настройка «\(title)»: \(v ? "вкл" : "выкл")")
+        }
     }
 }
 
@@ -504,6 +507,7 @@ struct StToggleCard: View {
 
 struct DetailedSettingsPageView: View {
     @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var session: SessionStore
     @Binding var path: [Route]
 
     private let iconCols = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
@@ -561,9 +565,19 @@ struct DetailedSettingsPageView: View {
             LazyVGrid(columns: iconCols, spacing: 12) {
                 ForEach(AppIconChoice.all) { choice in
                     Button {
+                        let previous = theme.appIcon
                         theme.appIcon = choice.id
                         UIApplication.shared.setAlternateIconName(choice.alternateName) { err in
-                            if let err = err { ActionLog.log("Иконка: ошибка \(err.localizedDescription)") }
+                            DispatchQueue.main.async {
+                                if let err = err {
+                                    theme.appIcon = previous
+                                    ActionLog.log("Иконка: ошибка \(err.localizedDescription)")
+                                    session.showToast("Не удалось сменить иконку")
+                                } else {
+                                    ActionLog.log("Иконка: \(choice.title)")
+                                    session.showToast("Иконка изменена: \(choice.title)")
+                                }
+                            }
                         }
                     } label: {
                         VStack(spacing: 6) {
@@ -660,21 +674,30 @@ struct DetailedSettingsPageView: View {
     @ViewBuilder
     private func miniPreview(_ style: MiniPlayerStyle) -> some View {
         ZStack(alignment: .leading) {
-            Capsule().fill(theme.c.muted.opacity(0.22)).frame(width: 64, height: 26)
+            Capsule().fill(theme.c.muted.opacity(0.20)).frame(width: 64, height: 26)
             if style == .fill {
-                Capsule().fill(theme.accent.opacity(0.55)).frame(width: 36, height: 26)
+                GeometryReader { g in
+                    LinearGradient(colors: [theme.accent.opacity(0.62), theme.accent.opacity(0.22)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 0.55)
+                }
+                .frame(width: 64, height: 26)
+                .clipShape(Capsule())
             }
             if style == .strip {
-                Capsule().fill(theme.accent).frame(width: 34, height: 3).offset(y: 9).padding(.leading, 6)
+                Capsule().fill(theme.accent).frame(width: 32, height: 2.5).offset(x: 8, y: 9)
             }
             HStack(spacing: 4) {
-                Circle().fill(theme.c.cardTop).frame(width: 16, height: 16)
-                Capsule().fill(theme.c.ink.opacity(0.35)).frame(width: 20, height: 5)
+                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(theme.c.cardTop).frame(width: 14, height: 14)
+                VStack(alignment: .leading, spacing: 2) {
+                    Capsule().fill(theme.c.ink.opacity(0.40)).frame(width: 20, height: 4)
+                    Capsule().fill(theme.c.muted.opacity(0.55)).frame(width: 14, height: 3)
+                }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 5)
+            .padding(.leading, 6)
         }
         .frame(width: 64, height: 26)
+        .clipShape(Capsule())
         .overlay(Capsule().stroke(theme.c.line, lineWidth: 1))
     }
 }
