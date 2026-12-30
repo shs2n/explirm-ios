@@ -515,9 +515,6 @@ struct ClientSettingsPageView: View {
         .opacity(theme.crossfade ? 1 : 0.72)
     }
 }
-        .buttonStyle(.plain)
-    }
-}
 
 // MARK: - Общий тумблер
 
