@@ -815,8 +815,7 @@ final class PlayerManager: ObservableObject {
             guard let self = self else { return }
             let item = await self.prepareItem(for: nextTrack)
             await MainActor.run {
-                guard let self = self,
-                      self.loadGeneration == gen,
+                guard self.loadGeneration == gen,
                       self.current?.id == currentID,
                       self.preparedCrossfadeTrackID == nextTrack.id,
                       self.preparedCrossfadeIndex == nextIndex,
