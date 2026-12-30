@@ -297,29 +297,9 @@ struct ClientSettingsPageView: View {
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 8) {
-                    ForEach([2.0, 3.0, 5.0] as [Double], id: \.self) { seconds in
-                        let active = abs(theme.crossfadeDuration - seconds) < 0.01
-                        Button {
-                            theme.crossfadeDuration = seconds
-                            ActionLog.log("Длительность плавного перехода", category: "settings", details: ["seconds": "\(Int(seconds))"])
-                        } label: {
-                            Text("\(Int(seconds)) сек")
-                                .font(.system(size: 14, weight: .heavy))
-                                .foregroundColor(active ? .white : theme.c.ink)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 38)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(active ? theme.green : theme.c.inputBackground)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(active ? theme.green : theme.c.line, lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .opacity(theme.crossfade ? 1 : 0.72)
-                    }
+                    crossfadeDurationButton(2.0)
+                    crossfadeDurationButton(3.0)
+                    crossfadeDurationButton(5.0)
                 }
             }
             .padding(14)
@@ -506,8 +486,35 @@ struct ClientSettingsPageView: View {
                 .foregroundColor(active ? .white : theme.c.ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(active ? theme.c.green : theme.c.inputBackground))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(active ? theme.green : theme.c.inputBackground))
         }
+        .buttonStyle(.plain)
+    }
+
+    private func crossfadeDurationButton(_ seconds: Double) -> some View {
+        let active = abs(theme.crossfadeDuration - seconds) < 0.01
+        return Button {
+            theme.crossfadeDuration = seconds
+            ActionLog.log("Длительность плавного перехода", category: "settings", details: ["seconds": "\(Int(seconds))"])
+        } label: {
+            Text("\(Int(seconds)) сек")
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundColor(active ? .white : theme.c.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 38)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(active ? theme.green : theme.c.inputBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(active ? theme.green : theme.c.line, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .opacity(theme.crossfade ? 1 : 0.72)
+    }
+}
         .buttonStyle(.plain)
     }
 }
