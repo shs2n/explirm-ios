@@ -281,8 +281,52 @@ struct ClientSettingsPageView: View {
 
             StToggleCard(title: "Загружать быстрее", desc: "Заранее подгружает следующий трек, чтобы он начинался быстрее.", isOn: $theme.fastLoad)
             StToggleCard(title: "Анимации", desc: "Включает плавные переходы и анимации интерфейса.", isOn: $theme.animations)
-            StToggleCard(title: "Плавный переход", desc: "Плавно переходит на другой трек перед окончанием: текущий затихает, следующий проявляется из тишины.", isOn: $theme.crossfade)
-            StToggleCard(title: "MEDIAWORD", desc: "Вместо автора в MSAPI показывает текст песни (поддерживается пословный). Затрачивает ресурсы телефона.", isOn: $theme.mediaword)
+            StToggleCard(title: "Плавный переход", desc: "Crossfade: текущий трек плавно затихает, следующий одновременно набирает громкость. Длительность — 2, 3 или 5 секунд.", isOn: $theme.crossfade)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Длительность перехода")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(theme.c.ink)
+                        Text("Сколько секунд занимает плавный переход между треками")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(theme.c.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    ForEach([2.0, 3.0, 5.0], id: \.self) { seconds in
+                        let active = abs(theme.crossfadeDuration - seconds) < 0.01
+                        Button {
+                            theme.crossfadeDuration = seconds
+                            ActionLog.log("Длительность плавного перехода", category: "settings", details: ["seconds": "\(Int(seconds))"])
+                        } label: {
+                            Text("\(Int(seconds)) сек")
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundColor(active ? .white : theme.c.ink)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(active ? theme.green : theme.c.inputBackground)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(active ? theme.green : theme.c.line, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .opacity(theme.crossfade ? 1 : 0.72)
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(radius: 20)
+
+            StToggleCard(title: "MEDIAWORD", desc: "Вместо исполнителя в Now Playing показывает текст песни (с пословной подсветкой). Если текста нет — выводит «исполнитель - ♫N/A».", isOn: $theme.mediaword)
 
             Text("Звук")
                 .font(.system(size: 13, weight: .heavy))
@@ -704,6 +748,52 @@ struct DetailedSettingsPageView: View {
 
 // MARK: - Обновление (экран)
 
+struct FlowingSwiftedText: View {
+    @EnvironmentObject private var theme: ThemeStore
+    let fontSize: CGFloat
+
+    private var blue: Color { Color(red: 0.10, green: 0.42, blue: 0.95) }
+    private var red: Color { Color(red: 0.95, green: 0.15, blue: 0.14) }
+
+    private func gradient(phase: Double) -> LinearGradient {
+        let shift = CGFloat(phase) * 2.3 - 0.65
+        return LinearGradient(
+            stops: [
+                .init(color: blue, location: 0.00),
+                .init(color: Color(red: 0.16, green: 0.52, blue: 1.0), location: 0.24),
+                .init(color: Color(red: 0.86, green: 0.22, blue: 0.32), location: 0.48),
+                .init(color: red, location: 0.68),
+                .init(color: Color(red: 1.0, green: 0.38, blue: 0.20), location: 0.84),
+                .init(color: blue, location: 1.00)
+            ],
+            startPoint: UnitPoint(x: shift - 0.25, y: 0.5),
+            endPoint: UnitPoint(x: shift + 0.85, y: 0.5)
+        )
+    }
+
+    private func text(_ gradient: LinearGradient) -> some View {
+        Text("Swifted")
+            .font(.system(size: fontSize, weight: .black))
+            .foregroundStyle(gradient)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    var body: some View {
+        Group {
+            if theme.animations {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                    let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 2.4
+                    text(gradient(phase: phase))
+                }
+            } else {
+                text(gradient(phase: 0.34))
+            }
+        }
+        .accessibilityLabel("Swifted")
+    }
+}
+
 struct UpdateLogoCard: View {
     @EnvironmentObject private var theme: ThemeStore
     let version: String
@@ -725,11 +815,7 @@ struct UpdateLogoCard: View {
                 Text("Explir Music")
                     .font(.system(size: compact ? 16 : 22, weight: .black))
                     .foregroundColor(theme.c.ink)
-                HStack(spacing: 0) {
-                    Text("Swift").foregroundColor(theme.c.muted)
-                    Text("ed").foregroundColor(theme.c.blue)
-                }
-                .font(.system(size: compact ? 16 : 22, weight: .black))
+                FlowingSwiftedText(fontSize: compact ? 16 : 22)
                 Text("version: \(version)")
                     .font(.system(size: compact ? 13 : 17, weight: .black))
                     .foregroundColor(theme.c.ink)
@@ -951,6 +1037,9 @@ struct UpdateDetailsView: View {
 
 struct PackageInfoView: View {
     @EnvironmentObject private var theme: ThemeStore
+    @ObservedObject private var expiry = ExpiryManager.shared
+
+    private let expiryRed = Color(red: 0.92, green: 0.18, blue: 0.16)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -963,22 +1052,35 @@ struct PackageInfoView: View {
 
             UpdateLogoCard(version: AppInfo.version, compact: true)
 
-            HStack {
-                Text("EXPIRES IN:")
-                    .font(.system(size: 18, weight: .black))
-                    .foregroundColor(theme.c.ink)
-                Spacer()
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("EXPIRES IN (7):")
+                        .font(.system(size: 18, weight: .black))
+                        .foregroundColor(theme.c.ink)
+                    Text(expiry.isExpired ? "Срок работы истёк — перезалейте приложение" : "Осталось: \(expiry.detailedRemaining)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(expiry.isExpired ? expiryRed : theme.c.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
                 ZStack {
-                    Circle().stroke(theme.c.muted.opacity(0.3), lineWidth: 4).frame(width: 40, height: 40)
-                    Circle().trim(from: 0, to: 0.85)
-                        .stroke(theme.c.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    Circle()
+                        .stroke(theme.c.muted.opacity(0.3), lineWidth: 4)
+                        .frame(width: 42, height: 42)
+                    Circle()
+                        .trim(from: 0, to: max(0.025, min(1, expiry.progress)))
+                        .stroke(expiry.isExpired ? expiryRed : theme.c.ink, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .frame(width: 40, height: 40)
-                    Text("6").font(.system(size: 16, weight: .black)).foregroundColor(theme.c.ink)
+                        .frame(width: 42, height: 42)
+                    Text("\(expiry.daysLeft)")
+                        .font(.system(size: 16, weight: .black))
+                        .foregroundColor(expiry.isExpired ? expiryRed : theme.c.ink)
                 }
             }
             .padding(.horizontal, 18)
-            .frame(height: 58)
+            .padding(.vertical, 10)
+            .frame(minHeight: 68)
             .frame(maxWidth: .infinity)
             .glassPill(radius: 29)
 
@@ -992,6 +1094,9 @@ struct PackageInfoView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassCard(radius: 18)
+        }
+        .onAppear {
+            expiry.refresh(force: true)
         }
     }
 
@@ -1066,22 +1171,51 @@ struct EqualizerPageView: View {
 struct LogsPageView: View {
     @EnvironmentObject private var theme: ThemeStore
     @ObservedObject private var logs = ActionLogStore.shared
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Логи")
-                    .font(.system(size: 28, weight: .black))
-                    .foregroundColor(theme.c.ink)
-                Spacer()
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Логи")
+                        .font(.system(size: 28, weight: .black))
+                        .foregroundColor(theme.c.ink)
+                    Text("Записей: \(logs.entries.count) · точный отчёт по категориям")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(theme.c.muted)
+                }
+                Spacer(minLength: 0)
+                if !logs.entries.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = logs.exportText()
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copied = false }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(theme.c.blue)
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Скопировать логи")
+
+                    ShareLink(item: logs.exportText()) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(theme.c.blue)
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Поделиться логами")
+                }
                 Button("Очистить") { logs.clear() }
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(theme.c.blue)
+                    .foregroundColor(Color(red: 0.90, green: 0.20, blue: 0.18))
                     .buttonStyle(.plain)
             }
             .padding(.top, 4)
 
-            if logs.lines.isEmpty {
+            if logs.entries.isEmpty {
                 Text("Логов пока нет. Включите «Логировать все действия» в подробной настройке.")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(theme.c.muted)
@@ -1089,17 +1223,62 @@ struct LogsPageView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .glassCard(radius: 18)
             } else {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(logs.lines.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundColor(theme.c.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
-                            .glassCard(radius: 10)
+                LazyVStack(alignment: .leading, spacing: 7) {
+                    ForEach(logs.entries) { entry in
+                        logCard(entry)
                     }
                 }
             }
         }
     }
+
+    private func logCard(_ entry: AppLogEntry) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(entry.category.uppercased())
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(theme.c.blue)
+                Text(entry.level.uppercased())
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(levelColor(entry.level))
+                Spacer(minLength: 0)
+                Text(Self.timeFormatter.string(from: entry.timestamp))
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(theme.c.muted)
+            }
+            Text(entry.message)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(theme.c.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if !entry.details.isEmpty {
+                Text(detailsText(entry.details))
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(theme.c.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(radius: 12)
+    }
+
+    private func detailsText(_ details: [String: String]) -> String {
+        details.keys.sorted().map { "\($0)=\(details[$0] ?? "")" }.joined(separator: " · ")
+    }
+
+    private func levelColor(_ level: String) -> Color {
+        switch level.lowercased() {
+        case "error": return Color(red: 0.92, green: 0.16, blue: 0.16)
+        case "warn": return Color(red: 0.90, green: 0.56, blue: 0.08)
+        case "debug": return theme.c.muted
+        default: return theme.c.green
+        }
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm:ss.SSS"
+        return f
+    }()
 }

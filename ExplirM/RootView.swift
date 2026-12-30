@@ -51,6 +51,8 @@ struct RootView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: PlayerManager
+    @ObservedObject private var notifications = NotificationManager.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var tab: AppTab = .home
     @State private var paths: [AppTab: [Route]] = [:]
@@ -72,6 +74,9 @@ struct RootView: View {
         .overlay(alignment: .top) {
             topNotifications
         }
+        .overlay {
+            notificationPermissionPrompt
+        }
         .sheet(item: $playlistTarget) { track in
             AddToPlaylistView(track: track)
                 .environmentObject(theme)
@@ -92,15 +97,33 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .explirInAppNotify)) { note in
             if let text = note.object as? String { session.showToast(text) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .explirOpenUpdateDetails)) { note in
+            openUpdateDetails(release: note.object as? String)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .explirOpenPackageInfo)) { _ in
+            openPackageInfo()
+        }
+        .onOpenURL { url in
+            handleOpenURL(url)
+        }
         .task { @MainActor in
             if !didBootstrap {
                 didBootstrap = true
+                NotificationManager.shared.configure()
+                ExpiryManager.shared.bootstrap()
                 theme.syncAppIcon()
                 await library.load()
                 await session.bootstrap()
                 player.restoreLastPlayed(from: library.tracks)
                 applyAudio()
                 player.settingsDidChange()
+                player.consumeWidgetCommand()
+                ExplirNotify.checkUpdateAndNotify()
+                if let release = notifications.takePendingUpdate() {
+                    openUpdateDetails(release: release)
+                } else if notifications.takePendingPackage() {
+                    openPackageInfo()
+                }
             }
         }
         .onChange(of: player.current?.id) { _ in
@@ -116,6 +139,14 @@ struct RootView: View {
         .onChange(of: theme.eqMidHigh) { _ in applyAudio() }
         .onChange(of: theme.eqHigh) { _ in applyAudio() }
         .onChange(of: theme.mediaword) { _ in player.settingsDidChange() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                ExpiryManager.shared.refresh(force: true)
+                ExpiryManager.shared.scheduleNotificationsIfNeeded()
+                player.consumeWidgetCommand()
+                ExplirNotify.checkUpdateAndNotify()
+            }
+        }
     }
 
     private func applyAudio() {
@@ -124,6 +155,156 @@ struct RootView: View {
             mono: theme.playbackMono,
             bands: [theme.eqLow, theme.eqMidLow, theme.eqMid, theme.eqMidHigh, theme.eqHigh]
         )
+    }
+
+    // MARK: - Переходы из уведомлений и виджетов
+
+    private func openUpdateDetails(release: String?) {
+        tab = .profile
+        paths[.profile] = [.settings(.update)]
+        ActionLog.log("Переход в сведения об обновлении", category: "navigation", details: ["release": release ?? ""])
+        Task { @MainActor in
+            let check = await APIClient.shared.checkClientUpdate()
+            if let info = check.info {
+                paths[.profile] = [.settings(.update), .updateDetails(info)]
+            }
+        }
+    }
+
+    private func openPackageInfo() {
+        tab = .profile
+        paths[.profile] = [.packageInfo]
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "explirm" else { return }
+        let host = (url.host ?? "").lowercased()
+        if host == "package" {
+            openPackageInfo()
+            return
+        }
+        if host == "nowplaying" {
+            if player.current != nil { showFullPlayer = true }
+            return
+        }
+        if host == "widget" {
+            let cmd = url.lastPathComponent.lowercased()
+            if player.current == nil { player.restoreLastPlayed(from: library.tracks) }
+            switch cmd {
+            case "toggleplay":
+                if player.current != nil { player.togglePlay() }
+            case "next":
+                if player.current != nil { player.next() }
+            case "previous":
+                if player.current != nil { player.previous() }
+            default:
+                break
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notificationPermissionPrompt: some View {
+        if notifications.showPermissionPrompt {
+            ZStack {
+                Color.black.opacity(0.46)
+                    .ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            Circle().fill(theme.accent.opacity(0.16)).frame(width: 42, height: 42)
+                            Image(systemName: "bell.badge.fill")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundColor(theme.accent)
+                        }
+                        Text("Уведомления")
+                            .font(.system(size: 22, weight: .black))
+                            .foregroundColor(theme.c.ink)
+                        Spacer(minLength: 0)
+                    }
+
+                    Text("Необходимы уведомления для следующих функций:")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundColor(theme.c.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        notificationFeatureRow("1", "Уведомление об обновлении")
+                        notificationFeatureRow("2", "Уведомление «Пора перезалить приложение»")
+                        notificationFeatureRow("3", "Уведомление о скачивании трека")
+                        notificationFeatureRow("4", "Уведомление о новых треках/альбомах")
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            allowNotifications()
+                        } label: {
+                            Text("Разрешить")
+                                .font(.system(size: 15, weight: .heavy))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 46)
+                                .background(RoundedRectangle(cornerRadius: 23, style: .continuous).fill(theme.accent))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            denyNotifications()
+                        } label: {
+                            Text("Отказать")
+                                .font(.system(size: 15, weight: .heavy))
+                                .foregroundColor(theme.c.ink)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 46)
+                                .background(RoundedRectangle(cornerRadius: 23, style: .continuous).fill(theme.c.muted.opacity(0.18)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(20)
+                .frame(maxWidth: 360)
+                .background(
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(theme.c.cardTop)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .stroke(theme.c.cardBorder.opacity(0.6), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.25), radius: 30, x: 0, y: 14)
+                )
+                .padding(.horizontal, 20)
+            }
+            .transition(.opacity)
+            .zIndex(200)
+        }
+    }
+
+    private func notificationFeatureRow(_ number: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Text(number)
+                .font(.system(size: 11, weight: .black))
+                .foregroundColor(theme.accent)
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(theme.accent.opacity(0.12)))
+            Text(text)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundColor(theme.c.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func allowNotifications() {
+        theme.notifyBackground = true
+        notifications.answerPrompt(allow: true)
+        ExpiryManager.shared.scheduleNotificationsIfNeeded()
+        ExplirNotify.checkUpdateAndNotify()
+    }
+
+    private func denyNotifications() {
+        theme.notifyBackground = false
+        notifications.answerPrompt(allow: false)
     }
 
     private func bindingFor(_ t: AppTab) -> Binding<[Route]> {

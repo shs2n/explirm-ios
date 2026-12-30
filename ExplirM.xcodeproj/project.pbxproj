@@ -24,6 +24,12 @@
 		4EE77885D19E127693F24EF0 /* LibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7B001412E854E604515A6D0 /* LibraryStore.swift */; };
 		F697AE120DC605AAAFE05AC3 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB2A5420C2C769D3FA4A6045 /* SessionStore.swift */; };
 		8CA9E7E906045083508F11FC /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F9FC0D92F0501B105E8CF6 /* SettingsView.swift */; };
+		AA1000000000000000000002 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000001 /* SharedStore.swift */; };
+		AA1000000000000000000004 /* AppServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000003 /* AppServices.swift */; };
+		AA2000000000000000000003 /* ExplirMWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000002 /* ExplirMWidgets.swift */; };
+		AA2000000000000000000009 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1000000000000000000001 /* SharedStore.swift */; };
+		AA2000000000000000000005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000004 /* Assets.xcassets */; };
+		AA3000000000000000000009 /* ExplirMExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AA2000000000000000000008 /* ExplirMExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -46,10 +52,25 @@
 		CB2A5420C2C769D3FA4A6045 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
 		81F9FC0D92F0501B105E8CF6 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60718293A4B5C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA1000000000000000000001 /* SharedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedStore.swift; sourceTree = "<group>"; };
+		AA1000000000000000000003 /* AppServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServices.swift; sourceTree = "<group>"; };
+		AA1000000000000000000005 /* ExplirM.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ExplirM.entitlements; sourceTree = "<group>"; };
+		AA2000000000000000000002 /* ExplirMWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExplirMWidgets.swift; sourceTree = "<group>"; };
+		AA2000000000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AA2000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA2000000000000000000007 /* ExplirMExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ExplirMExtension.entitlements; sourceTree = "<group>"; };
+		AA2000000000000000000008 /* ExplirMExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ExplirMExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		424153ED3CD079DB4DB459AF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA3000000000000000000006 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -63,6 +84,7 @@
 			isa = PBXGroup;
 			children = (
 				1129B6A53940C88B539F2B2B /* ExplirM */,
+				AA2000000000000000000001 /* ExplirMExtension */,
 				547D009064F7C3F13BEF3460 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -71,6 +93,7 @@
 			isa = PBXGroup;
 			children = (
 				82BD6FC82470DC345226872F /* ExplirM.app */,
+				AA2000000000000000000008 /* ExplirMExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -95,8 +118,23 @@
 				CB2A5420C2C769D3FA4A6045 /* SessionStore.swift */,
 				B7B001412E854E604515A6D0 /* LibraryStore.swift */,
 				22D1BE76EDABAD123A493B21 /* DetailViews.swift */,
+				AA1000000000000000000001 /* SharedStore.swift */,
+				AA1000000000000000000003 /* AppServices.swift */,
+				AA1000000000000000000005 /* ExplirM.entitlements */,
 				A1B2C3D4E5F60718293A4B5C /* Info.plist */,
 			);
+
+		AA2000000000000000000001 /* ExplirMExtension */ = {
+			isa = PBXGroup;
+			children = (
+				AA2000000000000000000002 /* ExplirMWidgets.swift */,
+				AA2000000000000000000004 /* Assets.xcassets */,
+				AA2000000000000000000006 /* Info.plist */,
+				AA2000000000000000000007 /* ExplirMExtension.entitlements */,
+			);
+			path = ExplirMExtension;
+			sourceTree = "<group>";
+		};
 			path = ExplirM;
 			sourceTree = "<group>";
 		};
@@ -110,15 +148,34 @@
 				7A70D71C385290AF96BF1031 /* Sources */,
 				424153ED3CD079DB4DB459AF /* Frameworks */,
 				285BB1C1430063331E9F5DD0 /* Resources */,
+				AA3000000000000000000008 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AA300000000000000000000B /* PBXTargetDependency */,
 			);
 			name = ExplirM;
 			productName = ExplirM;
 			productReference = 82BD6FC82470DC345226872F /* ExplirM.app */;
 			productType = "com.apple.product-type.application";
+		};
+		AA3000000000000000000001 /* ExplirMExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA3000000000000000000002 /* Build configuration list for PBXNativeTarget "ExplirMExtension" */;
+			buildPhases = (
+				AA3000000000000000000005 /* Sources */,
+				AA3000000000000000000006 /* Frameworks */,
+				AA3000000000000000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ExplirMExtension;
+			productName = ExplirMExtension;
+			productReference = AA2000000000000000000008 /* ExplirMExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -150,6 +207,7 @@
 			projectRoot = "";
 			targets = (
 				DDD7DF81CACD8FE63C22708D /* ExplirM */,
+				AA3000000000000000000001 /* ExplirMExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -160,6 +218,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				7D1DBA83F5517888388F38D2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA3000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA2000000000000000000005 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -186,10 +252,53 @@
 				4EE77885D19E127693F24EF0 /* LibraryStore.swift in Sources */,
 				F697AE120DC605AAAFE05AC3 /* SessionStore.swift in Sources */,
 				8CA9E7E906045083508F11FC /* SettingsView.swift in Sources */,
+				AA1000000000000000000002 /* SharedStore.swift in Sources */,
+				AA1000000000000000000004 /* AppServices.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA3000000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA2000000000000000000003 /* ExplirMWidgets.swift in Sources */,
+				AA2000000000000000000009 /* SharedStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		AA3000000000000000000008 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AA3000000000000000000009 /* ExplirMExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AA300000000000000000000B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AA3000000000000000000001 /* ExplirMExtension */;
+			targetProxy = AA300000000000000000000A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXContainerItemProxy section */
+		AA300000000000000000000A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8B015B41EC3CECB24D71D419 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AA3000000000000000000001;
+			remoteInfo = ExplirMExtension;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin XCBuildConfiguration section */
 		92E165A9035A603BE73D2E62 /* Debug */ = {
@@ -235,18 +344,19 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ExplirM/ExplirM.entitlements;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Elexor AppIcon-STATASK AppIcon-Muzarity AppIcon-Glocate AppIcon-Anticenc";
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ExplirM/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ExplirM;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -265,18 +375,19 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = ExplirM/ExplirM.entitlements;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIcon-Elexor AppIcon-STATASK AppIcon-Muzarity AppIcon-Glocate AppIcon-Anticenc";
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = ExplirM/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ExplirM;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -286,6 +397,54 @@
 				PRODUCT_BUNDLE_IDENTIFIER = ru.explir.music;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		AA3000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ExplirMExtension/ExplirMExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ExplirMExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.explir.music.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		AA3000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = ExplirMExtension/ExplirMExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ExplirMExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 7.8;
+				PRODUCT_BUNDLE_IDENTIFIER = ru.explir.music.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -308,6 +467,15 @@
 			buildConfigurations = (
 				F22D2FFCC45240A8FF5EBE4A /* Debug */,
 				FE4F802C632EAD717BA35062 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA3000000000000000000002 /* Build configuration list for PBXNativeTarget "ExplirMExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA3000000000000000000003 /* Debug */,
+				AA3000000000000000000004 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

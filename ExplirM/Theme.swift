@@ -9,7 +9,7 @@ enum AppInfo {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "7.8"
     }
     static var build: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "5"
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "6"
     }
     static var version: String { "\(shortVersion)(R\(build))" }
 }
@@ -181,7 +181,10 @@ final class ThemeStore: ObservableObject {
         }
     }
     @Published var aspectColor: AspectColor {
-        didSet { UserDefaults.standard.set(aspectColor.rawValue, forKey: "st_aspect") }
+        didSet {
+            UserDefaults.standard.set(aspectColor.rawValue, forKey: "st_aspect")
+            pushWidgetTheme()
+        }
     }
     @Published var animations: Bool {
         didSet { UserDefaults.standard.set(animations, forKey: "st_animation") }
@@ -191,6 +194,14 @@ final class ThemeStore: ObservableObject {
     }
     @Published var crossfade: Bool {
         didSet { UserDefaults.standard.set(crossfade, forKey: "st_crossfade") }
+    }
+    @Published var crossfadeDuration: Double {
+        didSet {
+            let allowed: [Double] = [2, 3, 5]
+            let value = allowed.contains(crossfadeDuration) ? crossfadeDuration : 3
+            if value != crossfadeDuration { crossfadeDuration = value; return }
+            UserDefaults.standard.set(crossfadeDuration, forKey: "st_crossfade_duration")
+        }
     }
     @Published var mediaword: Bool {
         didSet { UserDefaults.standard.set(mediaword, forKey: "st_mediaword") }
@@ -246,7 +257,10 @@ final class ThemeStore: ObservableObject {
         didSet { UserDefaults.standard.set(miniPlayerStyle.rawValue, forKey: "st_miniplayer_style") }
     }
     @Published var appIcon: String {
-        didSet { UserDefaults.standard.set(appIcon, forKey: "st_app_icon") }
+        didSet {
+            UserDefaults.standard.set(appIcon, forKey: "st_app_icon")
+            pushWidgetTheme()
+        }
     }
     @Published var menuAddQueue: Bool {
         didSet { UserDefaults.standard.set(menuAddQueue, forKey: "st_menu_add_queue") }
@@ -274,6 +288,8 @@ final class ThemeStore: ObservableObject {
         animations = d.object(forKey: "st_animation") == nil ? true : d.bool(forKey: "st_animation")
         fastLoad = d.object(forKey: "st_fastload") == nil ? false : d.bool(forKey: "st_fastload")
         crossfade = d.object(forKey: "st_crossfade") == nil ? false : d.bool(forKey: "st_crossfade")
+        let savedCrossfade = d.object(forKey: "st_crossfade_duration") == nil ? 3.0 : d.double(forKey: "st_crossfade_duration")
+        crossfadeDuration = [2.0, 3.0, 5.0].contains(savedCrossfade) ? savedCrossfade : 3.0
         mediaword = d.object(forKey: "st_mediaword") == nil ? false : d.bool(forKey: "st_mediaword")
         playbackMono = d.bool(forKey: "st_playback_mono")
         bass = d.double(forKey: "st_bass")
@@ -297,6 +313,12 @@ final class ThemeStore: ObservableObject {
         devShowID = d.bool(forKey: "st_dev_show_id")
         devShowState = d.bool(forKey: "st_dev_show_state")
         devLogActions = d.bool(forKey: "st_dev_log")
+        pushWidgetTheme()
+    }
+
+    func pushWidgetTheme() {
+        let asset = AppIconChoice.all.first(where: { $0.id == appIcon })?.preview ?? "IconPrimary"
+        WidgetShared.syncTheme(iconID: appIcon, iconAsset: asset, aspectRaw: aspectColor.rawValue)
     }
 
     var c: Palette { Palette.make(appearance) }
@@ -313,6 +335,7 @@ final class ThemeStore: ObservableObject {
         } else if alt == nil, appIcon != "primary" {
             appIcon = "primary"
         }
+        pushWidgetTheme()
     }
 
     var accent: Color {
@@ -358,6 +381,7 @@ final class ThemeStore: ObservableObject {
         animations = true
         fastLoad = false
         crossfade = false
+        crossfadeDuration = 3.0
         mediaword = false
         playbackMono = false
         bass = 0
@@ -402,34 +426,78 @@ struct ExplirButtonStyle: ButtonStyle {
 
 // MARK: - Логи действий
 
+struct AppLogEntry: Codable, Identifiable, Hashable {
+    let id: String
+    let timestamp: Date
+    let level: String
+    let category: String
+    let message: String
+    let details: [String: String]
+
+    var formatted: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        let ts = f.string(from: timestamp)
+        var out = "[\(ts)] [\(level.uppercased())] [\(category)] \(message)"
+        if !details.isEmpty {
+            let extra = details.keys.sorted().map { "\($0)=\(details[$0] ?? "")" }.joined(separator: " ")
+            out += " | " + extra
+        }
+        return out
+    }
+}
+
 final class ActionLogStore: ObservableObject {
     static let shared = ActionLogStore()
-    @Published var lines: [String] = []
+    @Published var entries: [AppLogEntry] = []
+    private let entriesKey = "st_log_entries"
 
     init() {
-        lines = UserDefaults.standard.stringArray(forKey: "st_log_lines") ?? []
+        if let data = UserDefaults.standard.data(forKey: entriesKey),
+           let list = try? JSONDecoder().decode([AppLogEntry].self, from: data) {
+            entries = list
+        }
     }
 
-    func append(_ text: String) {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        lines.insert("[\(f.string(from: Date()))] \(text)", at: 0)
-        if lines.count > 400 { lines.removeLast(lines.count - 400) }
-        UserDefaults.standard.set(lines, forKey: "st_log_lines")
+    var lines: [String] { entries.map { $0.formatted } }
+
+    func append(level: String, category: String, message: String, details: [String: String] = [:]) {
+        var cleanDetails: [String: String] = [:]
+        for (k, v) in details where !v.isEmpty { cleanDetails[k] = v }
+        let entry = AppLogEntry(
+            id: UUID().uuidString,
+            timestamp: Date(),
+            level: level,
+            category: category,
+            message: message,
+            details: cleanDetails
+        )
+        entries.insert(entry, at: 0)
+        if entries.count > 800 { entries.removeLast(entries.count - 800) }
+        if let data = try? JSONEncoder().encode(entries) {
+            UserDefaults.standard.set(data, forKey: entriesKey)
+        }
     }
 
     func clear() {
-        lines = []
+        entries = []
+        UserDefaults.standard.removeObject(forKey: entriesKey)
         UserDefaults.standard.removeObject(forKey: "st_log_lines")
+    }
+
+    func exportText() -> String {
+        entries.reversed().map { $0.formatted }.joined(separator: "\n")
     }
 }
 
 enum ActionLog {
-    static func log(_ text: String) {
+    static func log(_ text: String, category: String = "app", level: String = "info", details: [String: String] = [:]) {
         guard UserDefaults.standard.bool(forKey: "st_dev_log") else { return }
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        ActionLogStore.shared.append("[\(f.string(from: Date()))] \(text)")
+        let work = {
+            ActionLogStore.shared.append(level: level, category: category, message: text, details: details)
+        }
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 }
 
@@ -440,6 +508,15 @@ extension Notification.Name {
 }
 
 enum ExplirNotify {
+    private struct PendingItem {
+        let title: String
+        let body: String
+        let id: String
+        let userInfo: [String: Any]
+    }
+
+    private static var pending: [PendingItem] = []
+
     static func flag(_ key: String, default def: Bool) -> Bool {
         let d = UserDefaults.standard
         if d.object(forKey: key) == nil { return def }
@@ -447,7 +524,15 @@ enum ExplirNotify {
     }
 
     static func requestAuthorization() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async {
+                if granted {
+                    flushPending()
+                    ExpiryManager.shared.scheduleNotificationsIfNeeded()
+                    checkUpdateAndNotify()
+                }
+            }
+        }
     }
 
     static func inApp(_ text: String) {
@@ -455,22 +540,47 @@ enum ExplirNotify {
         NotificationCenter.default.post(name: .explirInAppNotify, object: text)
     }
 
-    static func local(title: String, body: String, id: String) {
+    static func local(title: String, body: String, id: String, userInfo: [String: Any] = [:]) {
         guard flag("st_notif_bg", default: true) else { return }
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
-            let fire = {
+            DispatchQueue.main.async {
+                let status = settings.authorizationStatus
                 let content = UNMutableNotificationContent()
                 content.title = title
                 content.body = body
                 content.sound = .default
-                let req = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-                center.add(req)
+                if !userInfo.isEmpty { content.userInfo = userInfo }
+                if status == .authorized || status == .provisional || status == .ephemeral {
+                    center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+                    ActionLog.log("Отправлено уведомление: \(title)", category: "notifications", details: ["id": id, "body": body])
+                } else if status == .notDetermined {
+                    if pending.contains(where: { $0.id == id }) { return }
+                    pending.append(PendingItem(title: title, body: body, id: id, userInfo: userInfo))
+                }
             }
-            if settings.authorizationStatus == .notDetermined {
-                center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in if granted { fire() } }
-            } else if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
-                fire()
+        }
+    }
+
+    static func flushPending() {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                let status = settings.authorizationStatus
+                guard status == .authorized || status == .provisional || status == .ephemeral else { return }
+                let items = pending
+                pending.removeAll()
+                for item in items {
+                    let content = UNMutableNotificationContent()
+                    content.title = item.title
+                    content.body = item.body
+                    content.sound = .default
+                    if !item.userInfo.isEmpty { content.userInfo = item.userInfo }
+                    center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: nil))
+                }
+                if !items.isEmpty {
+                    ActionLog.log("Отправлено отложенных уведомлений: \(items.count)", category: "notifications")
+                }
             }
         }
     }
@@ -481,6 +591,7 @@ enum ExplirNotify {
             local(title: "Новые треки", body: body, id: "tracks-\(Date().timeIntervalSince1970)")
         }
         inApp(body)
+        ActionLog.log("Новые треки: \(count)", category: "library", details: ["names": names.joined(separator: ", ")])
     }
 
     static func newAlbums(count: Int, names: [String]) {
@@ -489,17 +600,53 @@ enum ExplirNotify {
             local(title: "Новые альбомы", body: body, id: "albums-\(Date().timeIntervalSince1970)")
         }
         inApp(body)
+        ActionLog.log("Новые альбомы: \(count)", category: "library", details: ["names": names.joined(separator: ", ")])
     }
 
-    static func updateAvailable(_ release: String) {
+    static func trackDownloaded(title: String, id: String, size: Int64) {
+        let body = "Трек «\(title)» скачан и доступен офлайн"
+        local(
+            title: "Скачивание завершено",
+            body: body,
+            id: "download-\(id)",
+            userInfo: ["route": "downloads"]
+        )
+        inApp(body)
+        ActionLog.log("Скачивание трека завершено", category: "library", details: ["id": id, "title": title, "bytes": "\(size)"])
+    }
+
+    static func downloadsBatchFinished(count: Int, failed: Int) {
+        let body = failed > 0 ? "Скачано треков: \(count), ошибок: \(failed)" : "Скачано треков: \(count)"
+        local(title: "Пакетное скачивание завершено", body: body, id: "downloads-batch-\(Date().timeIntervalSince1970)")
+        inApp(body)
+        ActionLog.log("Пакетное скачивание завершено", category: "library", details: ["count": "\(count)", "failed": "\(failed)"])
+    }
+
+    static func updateAvailable(_ release: String, info: UpdateInfo? = nil) {
+        guard flag("st_notif_updates", default: true) else { return }
         let d = UserDefaults.standard
         guard d.string(forKey: "explir_notified_update") != release else { return }
         d.set(release, forKey: "explir_notified_update")
-        let body = "Доступно обновление \(release)"
-        if flag("st_notif_updates", default: true) {
-            local(title: "Обновление ExplirM", body: body, id: "update-\(release)")
-        }
+        let body = "Доступно обновление Swifted \(release)"
+        local(
+            title: "Обновление ExplirM",
+            body: body,
+            id: "update-\(release)",
+            userInfo: ["route": "update", "release": release]
+        )
         inApp(body)
+        ActionLog.log("Доступно обновление", category: "updates", details: ["release": release])
+    }
+
+    static func checkUpdateAndNotify() {
+        Task {
+            let check = await APIClient.shared.checkClientUpdate()
+            if check.hasUpdate, let info = check.info {
+                await MainActor.run {
+                    updateAvailable(info.release, info: info)
+                }
+            }
+        }
     }
 }
 

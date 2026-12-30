@@ -744,45 +744,57 @@ struct MuzarBigView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let landW = max(geo.size.width, geo.size.height)
-            let landH = min(geo.size.width, geo.size.height)
             ZStack {
                 Color.black.ignoresSafeArea()
-                landscape(width: landW, height: landH)
-                    .frame(width: landW, height: landH)
-                    .rotationEffect(.degrees(90))
-                    .frame(width: geo.size.width, height: geo.size.height)
+                landscape(width: geo.size.width, height: geo.size.height, insets: geo.safeAreaInsets)
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
+        .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
             if !didInitTheme {
                 didInitTheme = true
                 isDark = theme.appearance != .light
             }
+            OrientationManager.shared.setLandscape(true)
             loadLyrics()
+            ActionLog.log("MuzarBig открыт", category: "ui", details: ["orientation": "landscape"])
         }
-        .onDisappear { lyricTask?.cancel() }
+        .onDisappear {
+            lyricTask?.cancel()
+            OrientationManager.shared.setLandscape(false)
+            ActionLog.log("MuzarBig закрыт", category: "ui", details: ["orientation": "portrait"])
+        }
         .onChange(of: player.current?.id) { _ in loadLyrics() }
     }
 
-    // MARK: Landscape layout
+    // MARK: Landscape layout (реальная альбомная ориентация + safe area)
 
     @ViewBuilder
-    private func landscape(width: CGFloat, height: CGFloat) -> some View {
+    private func landscape(width: CGFloat, height: CGFloat, insets: EdgeInsets) -> some View {
+        let leftPad = max(20, insets.leading + 16)
+        let rightPad = max(16, insets.trailing + 16)
+        let topPad = max(10, insets.top + 10)
+        let bottomPad = max(10, insets.bottom + 10)
+        let contentH = max(240, height - topPad - bottomPad)
+        let contentW = max(320, width - leftPad - rightPad)
         ZStack {
             muzarBackground
             if let track = player.current {
                 HStack(alignment: .top, spacing: 0) {
-                    leftColumn(track)
-                        .frame(width: width * 0.36, alignment: .leading)
+                    leftColumn(track, height: contentH)
+                        .frame(width: max(250, min(390, contentW * 0.35)), alignment: .leading)
                     centerArea(track)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    rightColumn
-                        .padding(.trailing, 16)
-                        .padding(.vertical, 10)
+                    rightColumn(height: contentH)
+                        .padding(.trailing, 0)
                 }
+                .padding(.leading, leftPad)
+                .padding(.trailing, rightPad)
+                .padding(.top, topPad)
+                .padding(.bottom, bottomPad)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 Text("Ничего не играет")
@@ -793,8 +805,8 @@ struct MuzarBigView: View {
             if menuOpen {
                 menuPanel
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .padding(.leading, 16)
-                    .padding(.bottom, 12)
+                    .padding(.leading, leftPad)
+                    .padding(.bottom, bottomPad)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                     .zIndex(5)
             }
@@ -835,10 +847,12 @@ struct MuzarBigView: View {
         .ignoresSafeArea()
     }
 
-    private func leftColumn(_ track: Track) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func leftColumn(_ track: Track, height: CGFloat) -> some View {
+        let coverSize = min(140, max(92, height * 0.35))
+        let handleHeight = min(110, max(64, height * 0.29))
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 14) {
-                muzarCover(url: APIClient.coverURL(track.cover), size: 140, radius: 26)
+                muzarCover(url: APIClient.coverURL(track.cover), size: coverSize, radius: coverSize * 0.185)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .top, spacing: 8) {
                         Text(track.title)
@@ -906,8 +920,8 @@ struct MuzarBigView: View {
                 } label: {
                     Capsule()
                         .fill(Color.white)
-                        .frame(width: 10, height: 110)
-                        .frame(width: 36, height: 126, alignment: .leading)
+                        .frame(width: 10, height: handleHeight)
+                        .frame(width: 36, height: handleHeight + 16, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -920,9 +934,9 @@ struct MuzarBigView: View {
                     .padding(.bottom, 2)
             }
         }
-        .padding(.leading, 24)
-        .padding(.top, 20)
-        .padding(.bottom, 18)
+        .padding(.leading, 0)
+        .padding(.top, 0)
+        .padding(.bottom, 0)
     }
 
     private func muzarCover(url: URL?, size: CGFloat, radius: CGFloat) -> some View {
@@ -1077,37 +1091,39 @@ struct MuzarBigView: View {
 
     // MARK: MainTab (6 кнопок)
 
-    private var rightColumn: some View {
-        VStack(spacing: 7) {
-            mzButton(active: player.repeatMode != .off, disabled: false, action: { cycleRepeat() }) {
+    private func rightColumn(height: CGFloat) -> some View {
+        let spacing: CGFloat = 6
+        let btnH = min(50, max(36, (height - spacing * 5) / 6))
+        return VStack(spacing: spacing) {
+            mzButton(active: player.repeatMode != .off, disabled: false, height: btnH, action: { cycleRepeat() }) {
                 Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: min(20, btnH * 0.42), weight: .bold))
             }
-            mzButton(active: showText, disabled: lyricStatus != .available, action: { toggleMzText() }) {
+            mzButton(active: showText, disabled: lyricStatus != .available, height: btnH, action: { toggleMzText() }) {
                 Text("T")
-                    .font(.system(size: 24, weight: .heavy))
+                    .font(.system(size: min(24, btnH * 0.5), weight: .heavy))
                     .italic()
             }
-            mzButton(active: false, disabled: false, action: { player.togglePlay() }) {
+            mzButton(active: false, disabled: false, height: btnH, action: { player.togglePlay() }) {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: min(22, btnH * 0.46), weight: .bold))
             }
-            mzButton(active: false, disabled: false, action: { player.next() }) {
+            mzButton(active: false, disabled: false, height: btnH, action: { player.next() }) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 24, weight: .heavy))
+                    .font(.system(size: min(24, btnH * 0.5), weight: .heavy))
             }
-            mzButton(active: false, disabled: false, action: { player.previous() }) {
+            mzButton(active: false, disabled: false, height: btnH, action: { player.previous() }) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 24, weight: .heavy))
+                    .font(.system(size: min(24, btnH * 0.5), weight: .heavy))
             }
-            mzButton(active: player.shuffleEnabled, disabled: false, action: { player.shuffleEnabled.toggle() }) {
+            mzButton(active: player.shuffleEnabled, disabled: false, height: btnH, action: { player.shuffleEnabled.toggle() }) {
                 Image(systemName: "shuffle")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: min(20, btnH * 0.42), weight: .bold))
             }
         }
     }
 
-    private func mzButton<L: View>(active: Bool, disabled: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
+    private func mzButton<L: View>(active: Bool, disabled: Bool, height: CGFloat = 50, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
         Button(action: { if !disabled { action() } }) {
             ZStack {
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
@@ -1119,7 +1135,7 @@ struct MuzarBigView: View {
                 label()
                     .foregroundColor(disabled ? Color.white.opacity(0.35) : Color.white)
             }
-            .frame(width: 54, height: 50)
+            .frame(width: 54, height: height)
             .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         }
         .buttonStyle(ExplirButtonStyle(animated: theme.animations))

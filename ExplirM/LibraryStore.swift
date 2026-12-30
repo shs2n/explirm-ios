@@ -179,9 +179,23 @@ final class LibraryStore: ObservableObject {
             downloads.insert(item, at: 0)
             saveDownloads()
             NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
-            ActionLog.log("Скачано: \(track.title) (\(track.id))")
+            ActionLog.log("Трек скачан", category: "library", details: [
+                "id": track.id,
+                "title": track.title,
+                "artist": track.artist,
+                "bytes": "\(size)",
+                "fileName": item.fileName
+            ])
+            if !batchActive {
+                ExplirNotify.trackDownloaded(title: track.title, id: track.id, size: size)
+            }
             return true
         } catch {
+            ActionLog.log("Ошибка скачивания трека", category: "library", level: "error", details: [
+                "id": track.id,
+                "title": track.title,
+                "error": error.localizedDescription
+            ])
             return false
         }
     }
@@ -202,6 +216,8 @@ final class LibraryStore: ObservableObject {
                 let ok = await self.download(t)
                 if ok { self.batchDone += 1 } else { self.batchFailed += 1; self.batchDone += 1 }
             }
+            let done = self.batchDone - self.batchFailed
+            ExplirNotify.downloadsBatchFinished(count: done, failed: self.batchFailed)
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             self.batchActive = false
             self.batchCurrentTitle = ""
@@ -213,7 +229,7 @@ final class LibraryStore: ObservableObject {
         downloads.removeAll { $0.id == id }
         saveDownloads()
         NotificationCenter.default.post(name: .explorirDownloadsChanged, object: nil)
-        ActionLog.log("Удалена загрузка: \(id)")
+        ActionLog.log("Скачанный трек удалён", category: "library", details: ["id": id])
     }
 
     func removeAllDownloads() {

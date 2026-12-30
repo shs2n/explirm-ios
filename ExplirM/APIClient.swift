@@ -59,19 +59,37 @@ final class APIClient {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
 
+        let startedAt = Date()
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: req)
         } catch {
+            ActionLog.log("Сетевая ошибка", category: "network", level: "error", details: [
+                "method": method,
+                "endpoint": endpoint,
+                "error": error.localizedDescription
+            ])
             throw APIError.network("Нет соединения с сервером")
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
         if !(200...299).contains(status) {
+            var serverMessage = ""
             if let errBody = try? JSONDecoder().decode(ErrorBody.self, from: data),
                let msg = errBody.error, !msg.isEmpty {
-                throw APIError.server(msg)
+                serverMessage = msg
+            }
+            ActionLog.log("HTTP ошибка", category: "network", level: "error", details: [
+                "method": method,
+                "endpoint": endpoint,
+                "status": "\(status)",
+                "ms": "\(elapsedMs)",
+                "error": serverMessage
+            ])
+            if !serverMessage.isEmpty {
+                throw APIError.server(serverMessage)
             }
             throw APIError.server("Ошибка сервера (\(status))")
         }
@@ -80,11 +98,29 @@ final class APIClient {
         do {
             decoded = try JSONDecoder().decode(T.self, from: data)
         } catch {
+            ActionLog.log("Ошибка декодирования ответа", category: "network", level: "error", details: [
+                "endpoint": endpoint,
+                "status": "\(status)",
+                "error": error.localizedDescription
+            ])
             throw APIError.decoding
         }
         if let r = decoded as? APIResponse, r.ok == false {
-            throw APIError.server(r.error ?? "Ошибка запроса")
+            let msg = r.error ?? "Ошибка запроса"
+            ActionLog.log("API вернул ошибку", category: "network", level: "error", details: [
+                "endpoint": endpoint,
+                "status": "\(status)",
+                "error": msg
+            ])
+            throw APIError.server(msg)
         }
+        ActionLog.log("API запрос выполнен", category: "network", level: "debug", details: [
+            "method": method,
+            "endpoint": endpoint,
+            "status": "\(status)",
+            "bytes": "\(data.count)",
+            "ms": "\(elapsedMs)"
+        ])
         return decoded
     }
 

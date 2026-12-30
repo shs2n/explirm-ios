@@ -186,6 +186,20 @@ enum RepeatMode: String {
     case one
 }
 
+private func explirWidgetDarwinCallback(
+    _ center: CFNotificationCenter?,
+    _ observer: UnsafeMutableRawPointer?,
+    _ name: CFNotificationName?,
+    _ object: UnsafeRawPointer?,
+    _ info: CFDictionary?
+) {
+    guard let observer = observer else { return }
+    let manager = Unmanaged<PlayerManager>.fromOpaque(observer).takeUnretainedValue()
+    Task { @MainActor in
+        manager.consumeWidgetCommand()
+    }
+}
+
 @MainActor
 final class PlayerManager: ObservableObject {
     @Published var current: Track?
@@ -205,7 +219,8 @@ final class PlayerManager: ObservableObject {
         didSet { UserDefaults.standard.set(repeatMode.rawValue, forKey: "explirm_repeat") }
     }
 
-    let player = AVPlayer()
+    private(set) var player = AVPlayer()
+    private var crossfadePlayer = AVPlayer()
 
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -225,10 +240,27 @@ final class PlayerManager: ObservableObject {
     private var prefetchTrackID: String?
     private var prefetchFileURL: URL?
 
+    // crossfade (2 / 3 / 5 секунд)
+    private var isCrossfading = false
+    private var crossfadeNextIndex: Int?
+    private var crossfadeNextTrack: Track?
+    private var crossfadeTask: Task<Void, Never>?
+    private var crossfadePrepareTask: Task<Void, Never>?
+    private var preparedCrossfadeTrackID: String?
+    private var preparedCrossfadeIndex: Int?
+    private var preparedCrossfadeItem: AVPlayerItem?
+    private var preparedCrossfadeGeneration: Int = 0
+
     // mediaword
     private var lyricLines: [LyricLine] = []
     private var lyricsForTrack: String?
     private var lastMediawordText: String = ""
+
+    // widget / shared state
+    private var widgetCoverTrackID: String?
+    private var widgetCoverData: Data?
+    private var lastPublishedWidgetSnapshot: SharedNowPlayingSnapshot?
+    private var lastWidgetCommandNonce: Double = 0
 
     private let defaults = UserDefaults.standard
     private let lastTrackKey = "explirm_last_track"
@@ -245,13 +277,17 @@ final class PlayerManager: ObservableObject {
         }
         shuffleEnabled = defaults.bool(forKey: "explirm_shuffle")
 
-        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            Task { @MainActor in self?.syncTime(time) }
-        }
+        timeObserver = makeTimeObserver(for: player)
+        lastWidgetCommandNonce = defaults.double(forKey: "explir_widget_last_nonce")
+        registerWidgetCommands()
+        publishWidgetNowPlaying()
 
-        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.handleEnded() }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in
+                guard let self = self, !self.isCrossfading else { return }
+                if let item = note.object as? AVPlayerItem, item !== self.player.currentItem { return }
+                self.handleEnded()
+            }
         }
 
         failObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] note in
@@ -270,7 +306,76 @@ final class PlayerManager: ObservableObject {
 
     private var fastLoadEnabled: Bool { defaults.bool(forKey: "st_fastload") }
     private var crossfadeEnabled: Bool { defaults.bool(forKey: "st_crossfade") }
+    private var crossfadeDuration: Double {
+        let v = defaults.double(forKey: "st_crossfade_duration")
+        return [2.0, 3.0, 5.0].contains(v) ? v : 3.0
+    }
     private var mediawordEnabled: Bool { defaults.bool(forKey: "st_mediaword") }
+
+    private func makeTimeObserver(for p: AVPlayer) -> Any {
+        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
+        return p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            Task { @MainActor in self?.syncTime(time) }
+        }
+    }
+
+    // MARK: - Виджет: команды и снимок «Сейчас играет»
+
+    private func registerWidgetCommands() {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterAddObserver(
+            center,
+            observer,
+            explirWidgetDarwinCallback,
+            SharedWidgetCommand.darwinNotification as CFString,
+            nil,
+            .deliverImmediately
+        )
+    }
+
+    func consumeWidgetCommand() {
+        guard let latest = SharedWidgetCommand.latest() else { return }
+        if latest.nonce <= lastWidgetCommandNonce { return }
+        lastWidgetCommandNonce = latest.nonce
+        defaults.set(latest.nonce, forKey: "explir_widget_last_nonce")
+        ActionLog.log("Команда из виджета", category: "widget", details: ["command": latest.command.rawValue])
+        switch latest.command {
+        case .togglePlay:
+            if current == nil { resumeLastPlayed() } else { togglePlay() }
+        case .next:
+            next()
+        case .previous:
+            previous()
+        }
+    }
+
+    private func publishWidgetNowPlaying() {
+        let snapshot: SharedNowPlayingSnapshot
+        if let cur = current {
+            let cover = widgetCoverTrackID == cur.id ? widgetCoverData : nil
+            snapshot = SharedNowPlayingSnapshot(
+                title: cur.title,
+                artist: cur.artist,
+                isPlaying: isPlaying,
+                hasTrack: true,
+                coverData: cover,
+                updatedAt: Date().timeIntervalSince1970
+            )
+        } else {
+            snapshot = .empty
+        }
+        if let old = lastPublishedWidgetSnapshot,
+           old.title == snapshot.title,
+           old.artist == snapshot.artist,
+           old.isPlaying == snapshot.isPlaying,
+           old.hasTrack == snapshot.hasTrack,
+           old.coverData == snapshot.coverData {
+            return
+        }
+        lastPublishedWidgetSnapshot = snapshot
+        SharedNowPlayingStore.save(snapshot)
+    }
 
     // MARK: - Audio session и пульт
 
@@ -329,6 +434,7 @@ final class PlayerManager: ObservableObject {
     }
 
     private func remotePause() {
+        cancelCrossfadeIfNeeded()
         player.pause()
         isPlaying = false
         updateNowPlayingRate()
@@ -357,30 +463,43 @@ final class PlayerManager: ObservableObject {
             refreshMediaword(force: false)
         }
 
-        // Плавный переход (crossfade): затухание в конце трека.
+        // Плавный переход: готовим следующий трек заранее и запускаем crossfade
+        // за 2 / 3 / 5 секунд до конца текущего.
         if isPlaying, player.currentItem != nil {
-            if crossfadeEnabled, duration > 1.5 {
+            if crossfadeEnabled, duration > 1.0 {
                 let remaining = duration - currentTime
-                if remaining > 0.02 && remaining < 1.2 {
-                    player.volume = Float(max(0.0, min(1.0, remaining / 1.2)))
-                } else if remaining >= 1.2 && player.volume < 1.0 && fadeTask == nil {
-                    player.volume = 1.0
+                let cd = crossfadeDuration
+                if !isCrossfading {
+                    if remaining > 0.02 && remaining <= cd + 6.0 {
+                        prepareNextForCrossfadeIfNeeded()
+                    }
+                    if remaining > 0.02 && remaining <= cd && currentTime > 0.05 {
+                        beginCrossfadeIfReady()
+                    }
                 }
-            } else if !crossfadeEnabled && player.volume != 1.0 {
-                player.volume = 1.0
+            } else if !crossfadeEnabled {
+                cancelCrossfadeIfNeeded()
+                if player.volume != 1.0 { player.volume = 1.0 }
             }
         }
     }
 
     private func updateNowPlayingRate() {
-        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else {
+            publishWidgetNowPlaying()
+            return
+        }
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
         if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        publishWidgetNowPlaying()
     }
 
     private func updateNowPlaying(_ track: Track) {
+        widgetCoverTrackID = track.id
+        widgetCoverData = nil
+        publishWidgetNowPlaying()
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
@@ -398,6 +517,9 @@ final class PlayerManager: ObservableObject {
                         var now = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? info
                         now[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                         MPNowPlayingInfoCenter.default().nowPlayingInfo = now
+                        self.widgetCoverTrackID = track.id
+                        self.widgetCoverData = data.count <= 350_000 ? data : nil
+                        self.publishWidgetNowPlaying()
                     }
                 }
             }
@@ -428,14 +550,27 @@ final class PlayerManager: ObservableObject {
         lyricLines = []
         lastMediawordText = ""
         lyricsForTrack = nil
-        guard mediawordEnabled, let track = track, let url = APIClient.lyricsURL(for: track.id) else { return }
+        guard let track = track else {
+            refreshMediaword(force: true)
+            return
+        }
+        guard mediawordEnabled else {
+            refreshMediaword(force: true)
+            return
+        }
+        guard let url = APIClient.lyricsURL(for: track.id) else {
+            refreshMediaword(force: true)
+            return
+        }
         lyricsForTrack = track.id
         let id = track.id
         lyricsTask = Task { [weak self] in
-            guard let (data, resp) = try? await URLSession.shared.data(from: url) else { return }
-            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
-            guard let text = String(data: data, encoding: .utf8) else { return }
-            let parsed = LyricsParser.parse(text)
+            var parsed: [LyricLine] = []
+            if let (data, resp) = try? await URLSession.shared.data(from: url),
+               let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let text = String(data: data, encoding: .utf8) {
+                parsed = LyricsParser.parse(text)
+            }
             await MainActor.run {
                 guard let self = self, self.current?.id == id else { return }
                 self.lyricLines = parsed
@@ -446,31 +581,40 @@ final class PlayerManager: ObservableObject {
 
     private func refreshMediaword(force: Bool) {
         guard let cur = current else { return }
-        var artist = cur.artist
-        if mediawordEnabled, !lyricLines.isEmpty {
-            let t = currentTime.isFinite ? max(0, currentTime) : 0
-            let idx = LyricsParser.lineIndex(lyricLines, at: t)
-            if idx >= 0 && idx < lyricLines.count {
-                let line = lyricLines[idx]
-                if line.wordLevel {
-                    let wi = LyricsParser.wordIndex(line, at: t)
-                    if wi >= 0 && wi < line.tokens.count {
-                        artist = line.tokens.prefix(wi + 1).map { $0.text }.joined(separator: " ")
-                    } else {
-                        artist = line.text
-                    }
-                } else {
-                    artist = line.text
-                }
+        var subtitle = cur.artist
+        if mediawordEnabled {
+            let fallback = "\(cur.artist) - ♫N/A"
+            if lyricLines.isEmpty {
+                subtitle = fallback
             } else {
-                artist = ""
+                let t = currentTime.isFinite ? max(0, currentTime) : 0
+                let idx = LyricsParser.lineIndex(lyricLines, at: t)
+                if idx >= 0 && idx < lyricLines.count {
+                    let line = lyricLines[idx]
+                    if line.wordLevel {
+                        let wi = LyricsParser.wordIndex(line, at: t)
+                        if wi >= 0 && wi < line.tokens.count {
+                            let text = line.tokens.prefix(wi + 1).map { $0.text }.joined(separator: " ")
+                            subtitle = text.isEmpty ? line.text : text
+                        } else {
+                            subtitle = line.text
+                        }
+                    } else {
+                        subtitle = line.text
+                    }
+                } else if let first = lyricLines.first(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                    subtitle = first.text
+                } else {
+                    subtitle = fallback
+                }
+                if subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { subtitle = fallback }
             }
         }
-        if !force && artist == lastMediawordText { return }
-        lastMediawordText = artist
+        if !force && subtitle == lastMediawordText { return }
+        lastMediawordText = subtitle
         var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
         info[MPMediaItemPropertyTitle] = cur.title
-        info[MPMediaItemPropertyArtist] = artist.isEmpty ? cur.artist : artist
+        info[MPMediaItemPropertyArtist] = subtitle
         if info[MPMediaItemPropertyPlaybackDuration] == nil {
             info[MPMediaItemPropertyPlaybackDuration] = duration > 0 ? duration : cur.durationValue
         }
@@ -600,28 +744,234 @@ final class PlayerManager: ObservableObject {
     private func startFadeInIfNeeded() {
         fadeTask?.cancel()
         fadeTask = nil
-        if crossfadeEnabled {
-            player.volume = 0
-            fadeTask = Task { [weak self] in
-                for i in 1...11 {
-                    try? await Task.sleep(nanoseconds: 50_000_000)
-                    if Task.isCancelled { return }
-                    self?.player.volume = Float(i) / 11.0
-                }
-                self?.fadeTask = nil
+        player.volume = 1.0
+    }
+
+    private func nextIndexForAdvance(from idx: Int, auto: Bool) -> Int? {
+        let count = queue.count
+        guard count > 0 else { return nil }
+        if repeatMode == .one { return idx }
+        if count == 1 {
+            if auto && repeatMode == .off { return nil }
+            return 0
+        }
+        if shuffleEnabled {
+            var candidate = idx
+            var tries = 0
+            while candidate == idx && tries < 12 {
+                candidate = Int.random(in: 0..<count)
+                tries += 1
             }
-        } else {
+            return candidate
+        }
+        var nextIndex = idx + 1
+        if nextIndex >= count {
+            if auto && repeatMode == .off { return nil }
+            nextIndex = 0
+        }
+        return max(0, min(count - 1, nextIndex))
+    }
+
+    private func attachStatusObserver(for item: AVPlayerItem?, generation: Int) {
+        statusObserver?.invalidate()
+        statusObserver = nil
+        guard let item = item else { return }
+        statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            if it.status == .failed {
+                let d = it.error?.localizedDescription
+                Task { @MainActor in
+                    guard let self = self, self.loadGeneration == generation, !self.isCrossfading else { return }
+                    self.handleRemoteFailure(d)
+                }
+            }
+        }
+    }
+
+    private func prepareNextForCrossfadeIfNeeded() {
+        guard crossfadeEnabled, let cur = current, !isCrossfading else { return }
+        guard let nextIndex = nextIndexForAdvance(from: currentIndex, auto: true), queue.indices.contains(nextIndex) else {
+            if !isCrossfading {
+                crossfadePrepareTask?.cancel()
+                crossfadePrepareTask = nil
+                preparedCrossfadeItem = nil
+                preparedCrossfadeTrackID = nil
+                preparedCrossfadeIndex = nil
+            }
+            return
+        }
+        let nextTrack = queue[nextIndex]
+        let gen = loadGeneration
+        if preparedCrossfadeTrackID == nextTrack.id && preparedCrossfadeIndex == nextIndex && preparedCrossfadeGeneration == gen {
+            return
+        }
+        crossfadePrepareTask?.cancel()
+        crossfadePrepareTask = nil
+        preparedCrossfadeItem = nil
+        preparedCrossfadeTrackID = nextTrack.id
+        preparedCrossfadeIndex = nextIndex
+        preparedCrossfadeGeneration = gen
+        let currentID = cur.id
+        crossfadePrepareTask = Task { [weak self] in
+            guard let self = self else { return }
+            let item = await self.prepareItem(for: nextTrack)
+            await MainActor.run {
+                guard let self = self,
+                      self.loadGeneration == gen,
+                      self.current?.id == currentID,
+                      self.preparedCrossfadeTrackID == nextTrack.id,
+                      self.preparedCrossfadeIndex == nextIndex,
+                      self.crossfadeEnabled,
+                      self.isPlaying,
+                      !self.isCrossfading else { return }
+                if let item = item {
+                    self.preparedCrossfadeItem = item
+                } else {
+                    self.preparedCrossfadeTrackID = nil
+                    self.preparedCrossfadeIndex = nil
+                }
+            }
+        }
+    }
+
+    private func beginCrossfadeIfReady() {
+        guard crossfadeEnabled, isPlaying, !isCrossfading, player.currentItem != nil else { return }
+        guard let nextIndex = nextIndexForAdvance(from: currentIndex, auto: true), queue.indices.contains(nextIndex) else { return }
+        let nextTrack = queue[nextIndex]
+        guard preparedCrossfadeItem != nil,
+              preparedCrossfadeTrackID == nextTrack.id,
+              preparedCrossfadeIndex == nextIndex,
+              preparedCrossfadeGeneration == loadGeneration else {
+            prepareNextForCrossfadeIfNeeded()
+            return
+        }
+        guard let item = preparedCrossfadeItem else { return }
+
+        isCrossfading = true
+        crossfadeNextIndex = nextIndex
+        crossfadeNextTrack = nextTrack
+        preparedCrossfadeItem = nil
+        preparedCrossfadeTrackID = nil
+        preparedCrossfadeIndex = nil
+        crossfadePrepareTask?.cancel()
+        crossfadePrepareTask = nil
+
+        crossfadePlayer.replaceCurrentItem(with: nil)
+        crossfadePlayer.replaceCurrentItem(with: item)
+        crossfadePlayer.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        crossfadePlayer.volume = 0
+        configureAudioSession()
+        crossfadePlayer.play()
+
+        let duration = crossfadeDuration
+        let steps = max(20, Int(duration * 20))
+        let stepNs = UInt64((duration / Double(steps)) * 1_000_000_000.0)
+        ActionLog.log("Crossfade старт", category: "player", details: [
+            "from": current?.id ?? "",
+            "to": nextTrack.id,
+            "duration": String(format: "%.1f", duration)
+        ])
+        crossfadeTask?.cancel()
+        crossfadeTask = Task { [weak self] in
+            for step in 1...steps {
+                try? await Task.sleep(nanoseconds: stepNs)
+                if Task.isCancelled { return }
+                let progress = Float(step) / Float(steps)
+                await MainActor.run {
+                    guard let self = self, self.isCrossfading, self.isPlaying else { return }
+                    self.player.volume = max(0, 1.0 - progress)
+                    self.crossfadePlayer.volume = min(1.0, progress)
+                }
+            }
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard let self = self else { return }
+                self.finishCrossfade()
+            }
+        }
+    }
+
+    private func finishCrossfade() {
+        guard isCrossfading, let nextTrack = crossfadeNextTrack, let nextIndex = crossfadeNextIndex else {
+            cancelCrossfadeIfNeeded()
+            return
+        }
+        let oldPlayer = player
+        if let obs = timeObserver {
+            oldPlayer.removeTimeObserver(obs)
+            timeObserver = nil
+        }
+        let nextPos = crossfadePlayer.currentTime().seconds
+        player = crossfadePlayer
+        crossfadePlayer = oldPlayer
+        oldPlayer.pause()
+        oldPlayer.replaceCurrentItem(with: nil)
+        oldPlayer.volume = 1.0
+        player.volume = 1.0
+
+        isCrossfading = false
+        crossfadeTask = nil
+        crossfadeNextIndex = nil
+        crossfadeNextTrack = nil
+        crossfadePrepareTask?.cancel()
+        crossfadePrepareTask = nil
+        preparedCrossfadeItem = nil
+        preparedCrossfadeTrackID = nil
+        preparedCrossfadeIndex = nil
+
+        currentIndex = nextIndex
+        current = nextTrack
+        currentTime = (nextPos.isFinite && nextPos > 0) ? nextPos : 0
+        let itemDur = player.currentItem?.duration.seconds ?? nextTrack.durationValue
+        duration = (itemDur.isFinite && itemDur > 0) ? itemDur : nextTrack.durationValue
+        isPlaying = true
+        hasPlayed = true
+        isBuffering = false
+        errorMessage = nil
+        lastSyncedSecond = -1
+        timeObserver = makeTimeObserver(for: player)
+        attachStatusObserver(for: player.currentItem, generation: loadGeneration)
+        defaults.set(nextTrack.id, forKey: lastTrackKey)
+        saveQueueIDs()
+        updateNowPlaying(nextTrack)
+        loadLyricsIfNeeded(for: nextTrack)
+        publishWidgetNowPlaying()
+        if fastLoadEnabled { startPrefetchNext() }
+        ActionLog.log("Crossfade завершён", category: "player", details: [
+            "id": nextTrack.id,
+            "title": nextTrack.title,
+            "position": String(format: "%.2f", currentTime)
+        ])
+    }
+
+    private func cancelCrossfadeIfNeeded() {
+        crossfadeTask?.cancel()
+        crossfadeTask = nil
+        crossfadePrepareTask?.cancel()
+        crossfadePrepareTask = nil
+        preparedCrossfadeItem = nil
+        preparedCrossfadeTrackID = nil
+        preparedCrossfadeIndex = nil
+        if isCrossfading {
+            isCrossfading = false
+            crossfadeNextIndex = nil
+            crossfadeNextTrack = nil
+            crossfadePlayer.pause()
+            crossfadePlayer.replaceCurrentItem(with: nil)
+            crossfadePlayer.volume = 1.0
             player.volume = 1.0
         }
     }
 
     private func load(_ track: Track, autoplay: Bool, startAt: Double = 0) {
+        cancelCrossfadeIfNeeded()
         loadGeneration += 1
         let gen = loadGeneration
         itemTask?.cancel()
         fadeTask?.cancel()
         fadeTask = nil
         statusObserver?.invalidate()
+        statusObserver = nil
+        player.volume = 1.0
 
         current = track
         currentTime = max(0, startAt)
@@ -636,7 +986,11 @@ final class PlayerManager: ObservableObject {
         saveQueueIDs()
         updateNowPlaying(track)
         loadLyricsIfNeeded(for: track)
-        ActionLog.log(autoplay ? "Воспроизведение: \(track.title) (\(track.id))" : "Выбран трек: \(track.title) (\(track.id))")
+        ActionLog.log(autoplay ? "Воспроизведение" : "Выбран трек", category: "player", details: [
+            "id": track.id,
+            "title": track.title,
+            "startAt": String(format: "%.2f", startAt)
+        ])
 
         itemTask = Task { [weak self] in
             guard let self = self else { return }
@@ -646,18 +1000,10 @@ final class PlayerManager: ObservableObject {
                 self.isBuffering = false
                 self.isPlaying = false
                 self.errorMessage = "Некорректная ссылка на трек"
+                self.publishWidgetNowPlaying()
                 return
             }
-            self.statusObserver?.invalidate()
-            self.statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
-                if it.status == .failed {
-                    let d = it.error?.localizedDescription
-                    Task { @MainActor in
-                        guard let self = self, self.loadGeneration == gen else { return }
-                        self.handleRemoteFailure(d)
-                    }
-                }
-            }
+            self.attachStatusObserver(for: item, generation: gen)
             self.player.replaceCurrentItem(with: item)
             if startAt > 0 {
                 let t = CMTime(seconds: startAt, preferredTimescale: 600)
@@ -665,13 +1011,14 @@ final class PlayerManager: ObservableObject {
             }
             if self.isPlaying {
                 self.configureAudioSession()
-                self.startFadeInIfNeeded()
+                self.player.volume = 1.0
                 self.player.play()
                 self.isBuffering = true
             } else {
                 self.player.volume = 1.0
             }
             self.updateNowPlaying(track)
+            self.publishWidgetNowPlaying()
             if self.fastLoadEnabled { self.startPrefetchNext() }
         }
     }
@@ -734,6 +1081,7 @@ final class PlayerManager: ObservableObject {
                     self.isBuffering = false
                     self.isPlaying = false
                     self.errorMessage = "Не удалось воспроизвести трек: \(error.localizedDescription)"
+                    self.publishWidgetNowPlaying()
                 }
             }
         }
@@ -757,9 +1105,10 @@ final class PlayerManager: ObservableObject {
 
         if current?.id == track.id {
             if isPlaying {
+                cancelCrossfadeIfNeeded()
                 player.pause()
                 isPlaying = false
-                ActionLog.log("Пауза: \(track.title)")
+                ActionLog.log("Пауза", category: "player", details: ["title": track.title])
                 updateNowPlayingRate()
             } else {
                 configureAudioSession()
@@ -770,7 +1119,7 @@ final class PlayerManager: ObservableObject {
                     player.play()
                     isPlaying = true
                     hasPlayed = true
-                    ActionLog.log("Продолжение: \(track.title)")
+                    ActionLog.log("Продолжение", category: "player", details: ["title": track.title])
                     updateNowPlayingRate()
                 }
             }
@@ -782,20 +1131,22 @@ final class PlayerManager: ObservableObject {
     func togglePlay() {
         guard let cur = current else { return }
         if isPlaying {
+            cancelCrossfadeIfNeeded()
             player.pause()
             isPlaying = false
-            ActionLog.log("Пауза")
+            ActionLog.log("Пауза", category: "player")
             updateNowPlayingRate()
         } else {
             configureAudioSession()
             if player.currentItem == nil {
                 load(cur, autoplay: true, startAt: currentTime)
             } else {
-                if crossfadeEnabled && player.volume == 0 { startFadeInIfNeeded() } else { player.volume = 1.0 }
+                cancelCrossfadeIfNeeded()
+                player.volume = 1.0
                 player.play()
                 isPlaying = true
                 hasPlayed = true
-                ActionLog.log("Играть")
+                ActionLog.log("Воспроизведение продолжено", category: "player")
                 updateNowPlayingRate()
             }
         }
@@ -871,6 +1222,8 @@ final class PlayerManager: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        cancelCrossfadeIfNeeded()
+        player.volume = 1.0
         let upper = duration > 0 ? duration : max(0, seconds)
         let clamped = max(0, min(seconds, upper))
         let time = CMTime(seconds: clamped, preferredTimescale: 600)
@@ -879,6 +1232,7 @@ final class PlayerManager: ObservableObject {
         lastSyncedSecond = -1
         updateNowPlayingRate()
         refreshMediaword(force: false)
+        ActionLog.log("Перемотка", category: "player", details: ["position": String(format: "%.2f", clamped)])
     }
 
     // MARK: - Очередь
@@ -888,6 +1242,7 @@ final class PlayerManager: ObservableObject {
     }
 
     func addToQueue(_ track: Track) {
+        cancelCrossfadeIfNeeded()
         if current == nil {
             queue = [track]
             currentIndex = 0
@@ -903,6 +1258,7 @@ final class PlayerManager: ObservableObject {
     }
 
     func playAfterCurrent(_ track: Track) {
+        cancelCrossfadeIfNeeded()
         if current == nil {
             queue = [track]
             currentIndex = 0
@@ -923,6 +1279,7 @@ final class PlayerManager: ObservableObject {
     }
 
     func removeFromQueue(_ track: Track) {
+        cancelCrossfadeIfNeeded()
         guard let idx = queue.firstIndex(where: { $0.id == track.id }) else { return }
         if queue[idx].id == current?.id { return }
         queue.remove(at: idx)
@@ -935,6 +1292,8 @@ final class PlayerManager: ObservableObject {
     func restoreLastPlayed(from tracks: [Track]) {
         guard current == nil else { return }
         guard let id = defaults.string(forKey: lastTrackKey), let track = tracks.first(where: { $0.id == id }) else { return }
+        cancelCrossfadeIfNeeded()
+        player.volume = 1.0
         let pos = defaults.double(forKey: lastPosKey)
         let dur = defaults.double(forKey: lastDurKey)
         if let ids = defaults.stringArray(forKey: queueIDsKey), !ids.isEmpty {
@@ -979,7 +1338,8 @@ final class PlayerManager: ObservableObject {
     func resumeLastPlayed() {
         guard current != nil else { return }
         configureAudioSession()
-        startFadeInIfNeeded()
+        cancelCrossfadeIfNeeded()
+        player.volume = 1.0
         player.play()
         isPlaying = true
         hasPlayed = true
