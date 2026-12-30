@@ -123,7 +123,9 @@
 				AA1000000000000000000005 /* ExplirM.entitlements */,
 				A1B2C3D4E5F60718293A4B5C /* Info.plist */,
 			);
-
+			path = ExplirM;
+			sourceTree = "<group>";
+		};
 		AA2000000000000000000001 /* ExplirMExtension */ = {
 			isa = PBXGroup;
 			children = (
@@ -133,9 +135,6 @@
 				AA2000000000000000000007 /* ExplirMExtension.entitlements */,
 			);
 			path = ExplirMExtension;
-			sourceTree = "<group>";
-		};
-			path = ExplirM;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
