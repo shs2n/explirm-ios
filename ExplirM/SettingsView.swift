@@ -486,7 +486,7 @@ struct ClientSettingsPageView: View {
                 .foregroundColor(active ? .white : theme.c.ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: 38)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(active ? theme.green : theme.c.inputBackground))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(active ? theme.c.green : theme.c.inputBackground))
         }
         .buttonStyle(.plain)
     }
@@ -504,11 +504,11 @@ struct ClientSettingsPageView: View {
                 .frame(height: 38)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(active ? theme.green : theme.c.inputBackground)
+                        .fill(active ? theme.c.green : theme.c.inputBackground)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(active ? theme.green : theme.c.line, lineWidth: 1)
+                        .stroke(active ? theme.c.green : theme.c.line, lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
