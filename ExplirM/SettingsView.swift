@@ -297,7 +297,7 @@ struct ClientSettingsPageView: View {
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 8) {
-                    ForEach([2.0, 3.0, 5.0], id: \.self) { seconds in
+                    ForEach([2.0, 3.0, 5.0] as [Double], id: \.self) { seconds in
                         let active = abs(theme.crossfadeDuration - seconds) < 0.01
                         Button {
                             theme.crossfadeDuration = seconds
